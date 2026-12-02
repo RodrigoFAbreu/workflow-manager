@@ -47027,7 +47027,7 @@
       "registry_path": "docs/ai-workflow/registry/backlog-declare-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/backlog-declare-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "AWAITING_LOCAL_IMPLEMENTATION_REVIEW",
+      "phase": "AWAITING_FUNCTIONAL_REVIEW",
       "plan_revision": 3,
       "implementation_revision": 1,
       "functional_review_round": null,
@@ -47136,7 +47136,96 @@
           "workflow_release": "2.29.16"
         }
       },
-      "technical_approval": null,
+      "technical_approval": {
+        "status": "CURRENT",
+        "basis": "POLICY_SATISFIED",
+        "reviewed_bundle_id": "a936ca17719ed68c17600fdb1cf47a23d0f95a9442f1a3ba8109ee8f83a83d02",
+        "approved_review_content_id": "2b9bb43694f6ce9bb30836a19409e8cc274e5ba72d935fd3765062b4f08dc57e",
+        "review_content_manifest": [
+          {
+            "path": "docs/ai-workflow/registry/backlog-declare-artifacts.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "9f63f909ed44c56eb7d490788afcff0312fb789e"
+          },
+          {
+            "path": "tests/test_docs.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "96c4e1be0d579351f1cc8b2afcee00055224f964"
+          },
+          {
+            "path": "tests/test_retention_unattended.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "96225e34323dc433c6256eab7ee226a0825a603d"
+          }
+        ],
+        "reviewed_content_commit": "edbd89148c67333bd1364ed8a8e77579001ba6ea",
+        "legacy_evidence": null,
+        "user_confirmation": "policy:bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+        "waived_guarantees": [],
+        "recorded_at": "2026-12-02T01:44:16Z",
+        "policy_evidence": {
+          "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+          "policy_source": "default",
+          "file_digest": null,
+          "adopted_digest": null,
+          "adopted_at": null,
+          "requirements": [
+            {
+              "id": "gate_reachable",
+              "met": true,
+              "detail": "the approval gate is reachable"
+            },
+            {
+              "id": "verdict_approve_bound",
+              "met": true,
+              "detail": "the latest verdict is APPROVE and names the current bundle"
+            },
+            {
+              "id": "distinct_reviewer_models",
+              "met": true,
+              "detail": "families 'anthropic' and 'openai' differ"
+            },
+            {
+              "id": "review_evidence_audited",
+              "met": true,
+              "detail": "both stages carry the audit keys"
+            }
+          ],
+          "inputs": {
+            "review_content_id": "2b9bb43694f6ce9bb30836a19409e8cc274e5ba72d935fd3765062b4f08dc57e",
+            "ledger": {
+              "local": {
+                "bundle_id": "a936ca17719ed68c17600fdb1cf47a23d0f95a9442f1a3ba8109ee8f83a83d02",
+                "verdict": "APPROVE",
+                "round": 1,
+                "verdict_sha256": "5fc9720a2de8c648892ed8619775ab48e92d2e2dc95e6a98578fcab512653654",
+                "ledger_entry_sha256": "e69a69104763c3ba288139c97b8417e24bccf939b8bef4a9e220c188e3ff2800",
+                "run_ref": "session:local .ai-review/backlog-declare/feedback/REVIEW_FEEDBACK.md",
+                "reviewer_model": "anthropic/claude-opus-5-5"
+              },
+              "manual": {
+                "bundle_id": "a936ca17719ed68c17600fdb1cf47a23d0f95a9442f1a3ba8109ee8f83a83d02",
+                "verdict": "APPROVE",
+                "round": 1,
+                "verdict_sha256": "3052e1cf56e826d6416e9373dca6e149665711e80c757a00ae11542017cf2057",
+                "ledger_entry_sha256": "69212b8fc0acd781685c3938a102fbb6bfe1310f66d51e59bc3de46ddb1f2654",
+                "run_ref": "codex:20261202T014116Z-ae865e63",
+                "reviewer_model": "openai/gpt-6.1-sol"
+              }
+            },
+            "gate_status_digest": "208019226c6b1f204dc9cf40421b18bfb7dcdd87f3fee052ed0d7e6aa156165f"
+          },
+          "floor_digest": null,
+          "trust": {
+            "review_verdicts": "orchestrator"
+          },
+          "evaluated_at": "2026-12-02T01:44:16Z",
+          "workflow_release": "2.29.16"
+        }
+      },
       "technical_review_block_pins": [],
       "plan_review_stages": {
         "review_content_id": "cd4f2a433790ff492b73beb734606f13e2313c3720d9ee76f75cd4762701cb18",
@@ -47167,12 +47256,12 @@
           "external": 1
         },
         "implementation": {
-          "local": 0,
-          "external": 0
+          "local": 1,
+          "external": 1
         }
       },
-      "state_revision": 17,
-      "last_transition": "2026-12-02T01:21:54Z",
+      "state_revision": 20,
+      "last_transition": "2026-12-02T01:44:16Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
         "status": "BOUND",
@@ -47238,6 +47327,41 @@
               "at": "2026-12-02T00:21:35Z"
             }
           ]
+        },
+        "F-e0669bf5c507": {
+          "digest": "e0669bf5c507b58224465983518d6fce29e124489de6c14b8fe374c79a48fd8c",
+          "text": "LIR1-001: `docs/backlog.yaml`'s comment block says the Workflow's and the Controller's roadmaps \"are linked, not copied\", but the two URLs the prose page carried (`https://github.com/RodrigoFAbreu/workflow/blob/main/docs/ROADMAP.md`, `https://github.com/RodrigoFAbreu/workflow-controller/blob/main/docs/ROADMAP.md`) were dropped, and neither the file nor the generated page now links them. Suggested fix: put the two URLs in that comment (comments are kept byte for byte by `accept`). Orientation only, so no gate or test depends on it.",
+          "raised": [
+            {
+              "stage": "implementation",
+              "role": "LOCAL_MODEL_IMPLEMENTATION_REVIEW",
+              "round": 1,
+              "review_content_id": "2b9bb43694f6ce9bb30836a19409e8cc274e5ba72d935fd3765062b4f08dc57e",
+              "verdict": "APPROVE",
+              "at": "2026-12-02T01:39:50Z"
+            }
+          ]
+        }
+      },
+      "implementation_review_stages": {
+        "review_content_id": "2b9bb43694f6ce9bb30836a19409e8cc274e5ba72d935fd3765062b4f08dc57e",
+        "LOCAL_MODEL_IMPLEMENTATION_REVIEW": {
+          "bundle_id": "a936ca17719ed68c17600fdb1cf47a23d0f95a9442f1a3ba8109ee8f83a83d02",
+          "verdict": "APPROVE",
+          "round": 1,
+          "completed_at": "2026-12-02T01:39:50Z",
+          "verdict_sha256": "5fc9720a2de8c648892ed8619775ab48e92d2e2dc95e6a98578fcab512653654",
+          "run_ref": "session:local .ai-review/backlog-declare/feedback/REVIEW_FEEDBACK.md",
+          "reviewer_model": "anthropic/claude-opus-5-5"
+        },
+        "MANUAL_EXTERNAL_IMPLEMENTATION_REVIEW": {
+          "bundle_id": "a936ca17719ed68c17600fdb1cf47a23d0f95a9442f1a3ba8109ee8f83a83d02",
+          "verdict": "APPROVE",
+          "round": 1,
+          "completed_at": "2026-12-02T01:43:04Z",
+          "verdict_sha256": "3052e1cf56e826d6416e9373dca6e149665711e80c757a00ae11542017cf2057",
+          "run_ref": "codex:20261202T014116Z-ae865e63",
+          "reviewer_model": "openai/gpt-6.1-sol"
         }
       }
     }
