@@ -2,26 +2,17 @@
 
 ## Milestone
 
-**Complete.** `exit-codes-interrupt-row` (`governing_workflow_version: "2.2"`, `process`, plan revision 1, implementation revision 1, base `a19f6a2`, branch `milestone/exit-codes-interrupt-row`): row 2 of the `retention-cleanup` table in `docs/exit-codes.md` says that an unattended prune interrupted before its first `prune --apply` exits 2, and one interrupted after a `prune --apply` was attempted exits 1. A test pins the clause. A follow-up of #276 (the Optional finding LPR1-003 of the previous item's plan review). Docs and one test pin only: no `src/` change and no release.
+**In progress.** `backlog-declare` (`governing_workflow_version: "2.2"`, `process`, plan revision 3, base `9d057ab`, branch `milestone/backlog-declare`): this repository declares the structured backlog file of Workflow 2.17.0. `docs/backlog.yaml` holds every open item, `docs/ai-workflow/WORKFLOW_CONFIG.json` gains the `backlog` key, the prose roadmap page is replaced once by the generated one, and a test fails on a stale page. Docs, config and tests only: no `src/` change and no release.
 
-Plan: `docs/ai-workflow/WORKFLOW_MANAGER_EXIT_CODES_INTERRUPT_ROW_PLAN.md`.
+Plan: `docs/ai-workflow/WORKFLOW_MANAGER_BACKLOG_DECLARE_PLAN.md`.
 
-Pull request title: `docs: say in the exit codes that an unattended prune interrupt before its first call exits 2`.
+Pull request title: `docs: declare a structured backlog file and generate the roadmap page from it`.
 
 ### Checkpoints
 
-- CP1 -- the interrupt clause in row 2 and its pin: **complete** (`de862da`). Only `docs/exit-codes.md` (line 34, row 2) and `tests/test_retention_unattended.py` (`TestPage.test_the_exit_codes_row_names_an_interrupt_before_the_first_prune_apply`) changed.
-
-### Verification state at `4be2b8e`
-
-- Targeted selection `python3 tests/run_all.py --select test_retention_unattended.py`: exit 0, 63 tests.
-- Full gate `python3 tests/run_all.py`: exit 0, 2491 of 2491 units, 16800 tests, `tree_digest` `677b68cd9772f0a2452e694b2ab510e244351456bcfc3f8d7b304ab1d786578f`.
-- The pin fails against the base page (scratch copy, 4 failures) and passes on the candidate.
-
-### Acceptance
-
-Accepted by policy (`/satisfy-gate acceptance`): all seven functional flows passed at the approved content, the pull request's checks are green and the technical approval is current. The four Optional findings have recorded dispositions (two dropped with a reason, two follow-up: #286) (`docs/milestones/completed/exit-codes-interrupt-row-findings.md`). This closes the follow-up of #276.
+- CP1 -- the backlog file, the generated page and the two roadmap pins: **complete**. `docs/backlog.yaml`, the config key, the generated `docs/ROADMAP.md`, and the two pins (`tests/test_docs.py`, `tests/test_retention_unattended.py`) changed; `check` exits 0 and `next` answers `backlog-declare`.
+- CP2 -- the stale-page test: not started.
 
 ## Next action
 
-Plan the next item from `docs/ROADMAP.md` with `/milestone-plan`.
+Run `/milestone-implement backlog-declare` for CP2.

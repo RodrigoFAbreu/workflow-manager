@@ -437,7 +437,6 @@ class ReleaseAgnosticDocsTest(unittest.TestCase):
 
     def test_the_contract_page_is_indexed_and_linked_from_the_pages_that_use_it(self) -> None:
         self.assertIn("(release-metadata.md)", self._read("docs/README.md"))
-        self.assertIn("release-metadata.md", self._read("docs/ROADMAP.md"))
         self.assertIn("docs/release-metadata.md", self._read("CLAUDE.md"))
 
     def test_the_documented_example_is_a_block_the_reader_accepts(self) -> None:

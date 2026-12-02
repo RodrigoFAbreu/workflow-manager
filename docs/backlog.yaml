@@ -1,0 +1,53 @@
+# The backlog of the Workflow Manager (the installer and updater).
+#
+# This file holds every open item of this repository, in the structured format
+# of Workflow 2.17.0 (docs/ai-workflow/BACKLOG_FILE.md documents it).
+# docs/ROADMAP.md is generated from it: edit this file, then run
+# `python3 scripts/workflow_backlog.py generate`, never the page by hand.
+# `python3 scripts/workflow_backlog.py next` names the item to start.
+#
+# Status words, as the format defines them: idea (wanted, not scheduled, or
+# waiting on something outside this repository), next (ready to start),
+# in-progress (a milestone is under way), done (merged and released).
+# Done items are not carried here: the earlier prose roadmap, with every
+# finished row, is in git history (docs/ROADMAP.md before the commit that
+# declared this file).
+#
+# The Workflow's own plans and defects are in the workflow repository's
+# roadmap, and the Controller's in the Controller repository's. They are
+# linked, not copied. Controller releases are installed into the shared
+# Controller only between milestones, when no lane is running one.
+#
+# Principles:
+# 1. **Published releases are immutable.** Fixes ship as a new release, in the `workflow` repository.
+# 2. **Work items keep the version that governs them.** Installing a newer Workflow never silently rewrites an existing item.
+# 3. **Fail closed, recover cleanly.** Unknown or stale state stops progress with a clear recovery step.
+# 4. **Never migrate live work-item state.** Targets get clean templates.
+# 5. **One home for each fact.** Do not add files that restate what state, ledgers, bundles or Git already record; derive views on demand.
+# 6. **Say what changes before changing it.** Dry runs and reports come before writes.
+# 7. **Try it on a disposable copy first**, before a long-lived repository.
+# 8. **Size an item by what its reviewers must prove, not by its diff.** A planned item is releasable alone, of low to medium complexity, and adds at most one new mechanism. An item that combines concurrency, a trust or security record, or a launch path, or that has needed a second review round for the same class of finding, is split before the next review. Optional findings are recorded and triaged; they never start another round. (Owner, 2026-10-23: deliver often and fast.)
+
+version: 1
+items:
+  - id: backlog-declare
+    title: Declare this repository's backlog in docs/backlog.yaml and generate the roadmap page from it
+    status: in-progress
+    order: 1
+    size: 2
+  - id: controller-c10
+    title: "Controller C10 (gate policy and automatic acceptance): the Controller uses Workflow 2.8's gate policy; waiting on the Controller"
+    status: idea
+    order: 2
+  - id: m3-controller-loop
+    title: "M3: this repository and the workflow repository driven by the Controller's loop; waiting on the Controller's kanban runner (C11)"
+    status: idea
+    order: 3
+  - id: controller-policy
+    title: "Controller repository policy for this repository: a policy file with milestone branches on and the release section off (it releases through build-and-publish.yml); belongs with M3"
+    status: idea
+    order: 4
+  - id: retire-manager-root-alias
+    title: "Retire the --manager-root alias: a breaking feat! change and a Manager major release, so keep it until a breaking release has another reason"
+    status: idea
+    order: 5
