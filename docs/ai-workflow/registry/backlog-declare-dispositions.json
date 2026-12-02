@@ -1,0 +1,24 @@
+{
+  "dispositions": {
+    "F-2a4121ea989e": {
+      "disposition": "dropped",
+      "reason": "Plan wording about internal ids: docs/ROADMAP.md is not a checked user page."
+    },
+    "F-2cfe1e168e3d": {
+      "disposition": "follow-up",
+      "link": "RodrigoFAbreu/workflow-manager#292",
+      "note": "Item 2."
+    },
+    "F-ca2b896b7d37": {
+      "disposition": "dropped",
+      "reason": "Plan prose: docs/items/ is harmless while no item has a detail page."
+    },
+    "F-e0669bf5c507": {
+      "disposition": "follow-up",
+      "link": "RodrigoFAbreu/workflow-manager#292",
+      "note": "Item 1."
+    }
+  },
+  "schema_version": 1,
+  "work_item_id": "backlog-declare"
+}

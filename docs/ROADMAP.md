@@ -4,7 +4,7 @@
 
 | Order | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| 1 | Declare this repository's backlog in docs/backlog.yaml and generate the roadmap page from it `backlog-declare` | In progress | 2 | - |
+| 1 | Declare this repository's backlog in docs/backlog.yaml and generate the roadmap page from it `backlog-declare` | Done | 2 | - |
 | 2 | Controller C10 (gate policy and automatic acceptance): the Controller uses Workflow 2.8's gate policy; waiting on the Controller `controller-c10` | Idea | - | - |
 | 3 | M3: this repository and the workflow repository driven by the Controller's loop; waiting on the Controller's kanban runner (C11) `m3-controller-loop` | Idea | - | - |
 | 4 | Controller repository policy for this repository: a policy file with milestone branches on and the release section off (it releases through build-and-publish.yml); belongs with M3 `controller-policy` | Idea | - | - |
