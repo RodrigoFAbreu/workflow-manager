@@ -1,7 +1,9 @@
 """Tests for ``tools/check_docs.py``: the repository's own documentation is
 clean, and every rule fails on a synthetic tree that breaks it and passes on
 one that does not. The command rule must never run the Manager or start a
-process: the tests forbid every subprocess while it runs."""
+process: the tests forbid every subprocess while it runs. The one exception is
+``BacklogPageTest``, which runs only ``scripts/workflow_backlog.py check``
+(waited for, no network) to prove the generated roadmap page is not stale."""
 
 from __future__ import annotations
 
@@ -464,3 +466,66 @@ class ReleaseAgnosticDocsTest(unittest.TestCase):
                     and cells[0].strip("`") in release.DETECTOR_KINDS:
                 documented[cells[0].strip("`")] = tuple(k.strip("`") for k in cells[1].split(", "))
         self.assertEqual(documented, release.DETECTOR_KINDS)
+
+
+class BacklogPageTest(unittest.TestCase):
+    """The generated roadmap page is the one `scripts/workflow_backlog.py` writes from
+    `docs/backlog.yaml`: `check` passes on this repository, exits 1 (`roadmap_stale`)
+    on a changed page and 2 (`backlog_invalid`) on an invalid file, and a failing check
+    writes nothing."""
+
+    FILES = ("scripts/workflow_backlog.py", "docs/ai-workflow/WORKFLOW_CONFIG.json",
+             "docs/backlog.yaml", "docs/ROADMAP.md")
+
+    def _check(self, root: Path) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "-I", str(root / "scripts" / "workflow_backlog.py"),
+                               "--repo-root", str(root), "check"],
+                              capture_output=True, text=True, timeout=120, cwd=root)
+
+    def _scratch(self) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for rel in self.FILES:
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_bytes((REPO_ROOT / rel).read_bytes())
+        return root
+
+    def _bytes(self, root: Path) -> dict:
+        return {rel: (root / rel).read_bytes() for rel in self.FILES}
+
+    def test_the_repository_page_is_fresh(self) -> None:
+        done = self._check(REPO_ROOT)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        result = json.loads(done.stdout)
+        self.assertIs(result["declared"], True)
+        self.assertIs(result["fresh"], True)
+
+    def test_a_changed_page_line_is_stale_and_nothing_is_written(self) -> None:
+        root = self._scratch()
+        self.assertEqual(self._check(root).returncode, 0)
+        page = root / "docs" / "ROADMAP.md"
+        lines = page.read_text(encoding="utf-8").splitlines(keepends=True)
+        lines[-1] = lines[-1].rstrip("\n") + " changed\n"
+        page.write_text("".join(lines), encoding="utf-8")
+        before = self._bytes(root)
+        done = self._check(root)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("roadmap_stale", done.stderr)
+        self.assertEqual(self._bytes(root), before)
+
+    def test_an_unknown_key_is_invalid_and_nothing_is_written(self) -> None:
+        root = self._scratch()
+        self.assertEqual(self._check(root).returncode, 0)
+        path = root / "docs" / "backlog.yaml"
+        text = path.read_text(encoding="utf-8")
+        marker = "\n  - id: "
+        head, sep, tail = text.partition(marker)
+        self.assertTrue(sep)
+        first, nl, rest = tail.partition("\n")
+        path.write_text(head + sep + first + nl + "    bogus_key: 1\n" + rest, encoding="utf-8")
+        before = self._bytes(root)
+        done = self._check(root)
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("backlog_invalid", done.stderr)
+        self.assertEqual(self._bytes(root), before)
