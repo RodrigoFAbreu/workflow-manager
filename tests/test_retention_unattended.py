@@ -756,14 +756,6 @@ class TestPage(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertNotIn(needle, pages)
 
-    def test_the_roadmap_row_names_the_issue_and_the_step_and_is_done(self):
-        rows = [line for line in (REPO_ROOT / "docs" / "ROADMAP.md").read_text().splitlines()
-                if line.startswith("| 50 |")]
-        self.assertEqual(len(rows), 1)
-        self.assertIn("#254", rows[0])
-        self.assertIn("A1", rows[0])
-        self.assertTrue(rows[0].rstrip().endswith("| Done (accepted by policy; a `feat:` change) |"))
-
 
 if __name__ == "__main__":
     unittest.main()

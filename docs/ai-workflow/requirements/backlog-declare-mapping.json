@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "work_item_id": "backlog-declare",
+  "requirements": {
+    "R1": {
+      "description": "docs/backlog.yaml holds every open item and this item, with the orientation and Principles in its comment header",
+      "checkpoint_ids": [
+        "CP1"
+      ]
+    },
+    "R2": {
+      "description": "The config declares the backlog and the generated roadmap page replaces the prose page",
+      "checkpoint_ids": [
+        "CP1"
+      ]
+    },
+    "R3": {
+      "description": "A test fails on a stale generated page and on an invalid file, writing nothing",
+      "checkpoint_ids": [
+        "CP2"
+      ]
+    },
+    "R4": {
+      "description": "The two tests pinning the prose roadmap are updated in the same checkpoint that replaces the page",
+      "checkpoint_ids": [
+        "CP1"
+      ]
+    }
+  }
+}
