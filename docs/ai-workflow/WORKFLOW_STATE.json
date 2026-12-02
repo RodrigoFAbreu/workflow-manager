@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "active_work_item_id": null,
+  "active_work_item_id": "backlog-declare",
   "work_items": {
     "plan-amendment-mechanism": {
       "work_item_type": "process",
@@ -47016,6 +47016,220 @@
         },
         "evaluated_at": "2026-11-25T21:41:30Z",
         "workflow_release": "2.29.14"
+      }
+    },
+    "backlog-declare": {
+      "work_item_type": "process",
+      "work_item_kind": "process",
+      "work_item_id": "backlog-declare",
+      "parent_work_item_id": null,
+      "plan_path": "docs/ai-workflow/WORKFLOW_MANAGER_BACKLOG_DECLARE_PLAN.md",
+      "registry_path": "docs/ai-workflow/registry/backlog-declare-registry.json",
+      "mapping_path": "docs/ai-workflow/requirements/backlog-declare-mapping.json",
+      "governing_workflow_version": "2.2",
+      "phase": "IMPLEMENTING",
+      "plan_revision": 3,
+      "implementation_revision": null,
+      "functional_review_round": null,
+      "base_commit": "9d057abe1373f809c00522ad87d6b4244f87215a",
+      "reviewed_implementation_head": null,
+      "current_checkpoint_id": null,
+      "last_completed_checkpoint_id": null,
+      "checkpoints": {},
+      "current_bundle_id": "92b679e9f8f5482dae7f3d4c6a812ce927087893581c1730163fb79ef6951a46",
+      "plan_approval": {
+        "status": "CURRENT",
+        "basis": "POLICY_SATISFIED",
+        "reviewed_bundle_id": "92b679e9f8f5482dae7f3d4c6a812ce927087893581c1730163fb79ef6951a46",
+        "approved_review_content_id": "cd4f2a433790ff492b73beb734606f13e2313c3720d9ee76f75cd4762701cb18",
+        "review_content_manifest": [
+          {
+            "path": "docs/ai-workflow/WORKFLOW_MANAGER_BACKLOG_DECLARE_PLAN.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "fcb9a5fdb1620acf4474609583372a7308646ea6"
+          },
+          {
+            "path": "docs/ai-workflow/registry/backlog-declare-registry.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "f6bf51602daaa4433f659610d19d2e5df5869224"
+          },
+          {
+            "path": "docs/ai-workflow/requirements/backlog-declare-mapping.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "9236a45c885c090cb28e12ac80268199d6e487fa"
+          }
+        ],
+        "reviewed_content_commit": null,
+        "legacy_evidence": null,
+        "user_confirmation": "policy:bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+        "waived_guarantees": [],
+        "recorded_at": "2026-12-02T00:35:41Z",
+        "policy_evidence": {
+          "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+          "policy_source": "default",
+          "file_digest": null,
+          "adopted_digest": null,
+          "adopted_at": null,
+          "requirements": [
+            {
+              "id": "gate_reachable",
+              "met": true,
+              "detail": "the approval gate is reachable"
+            },
+            {
+              "id": "verdict_approve_bound",
+              "met": true,
+              "detail": "the latest verdict is APPROVE and names the current bundle"
+            },
+            {
+              "id": "distinct_reviewer_models",
+              "met": true,
+              "detail": "families 'anthropic' and 'openai' differ"
+            },
+            {
+              "id": "review_evidence_audited",
+              "met": true,
+              "detail": "both stages carry the audit keys"
+            }
+          ],
+          "inputs": {
+            "review_content_id": "cd4f2a433790ff492b73beb734606f13e2313c3720d9ee76f75cd4762701cb18",
+            "ledger": {
+              "local": {
+                "bundle_id": "92b679e9f8f5482dae7f3d4c6a812ce927087893581c1730163fb79ef6951a46",
+                "verdict": "APPROVE",
+                "round": 3,
+                "verdict_sha256": "90dbc06f104eb318abd46956d957679d802013f5e6873ffed8fae6accf61fab3",
+                "ledger_entry_sha256": "6d2c2e3a9b276bd13b27810edb35db727f12aec6ca5f0aaeb5868fa91c4f1d99",
+                "run_ref": "session:local .ai-review/backlog-declare/feedback/REVIEW_FEEDBACK.md",
+                "reviewer_model": "anthropic/claude-opus-5-5"
+              },
+              "manual": {
+                "bundle_id": "92b679e9f8f5482dae7f3d4c6a812ce927087893581c1730163fb79ef6951a46",
+                "verdict": "APPROVE",
+                "round": 3,
+                "verdict_sha256": "c92699231588de7eebf13cb61c60cc9381453582a780b6d2ef91695d47c4229a",
+                "ledger_entry_sha256": "3d8705ee9254999f771423aad2db9d68783185cc347ab67bb9aa33348ba2badd",
+                "run_ref": "codex:20261202T003221Z-08e58760",
+                "reviewer_model": "openai/gpt-6.1-sol"
+              }
+            },
+            "gate_status_digest": "208019226c6b1f204dc9cf40421b18bfb7dcdd87f3fee052ed0d7e6aa156165f"
+          },
+          "floor_digest": null,
+          "trust": {
+            "review_verdicts": "orchestrator"
+          },
+          "evaluated_at": "2026-12-02T00:35:41Z",
+          "workflow_release": "2.29.16"
+        }
+      },
+      "technical_approval": null,
+      "technical_review_block_pins": [],
+      "plan_review_stages": {
+        "review_content_id": "cd4f2a433790ff492b73beb734606f13e2313c3720d9ee76f75cd4762701cb18",
+        "LOCAL_MODEL_PLAN_REVIEW": {
+          "bundle_id": "92b679e9f8f5482dae7f3d4c6a812ce927087893581c1730163fb79ef6951a46",
+          "verdict": "APPROVE",
+          "round": 3,
+          "completed_at": "2026-12-02T00:31:13Z",
+          "verdict_sha256": "90dbc06f104eb318abd46956d957679d802013f5e6873ffed8fae6accf61fab3",
+          "run_ref": "session:local .ai-review/backlog-declare/feedback/REVIEW_FEEDBACK.md",
+          "reviewer_model": "anthropic/claude-opus-5-5"
+        },
+        "MANUAL_EXTERNAL_PLAN_REVIEW": {
+          "bundle_id": "92b679e9f8f5482dae7f3d4c6a812ce927087893581c1730163fb79ef6951a46",
+          "verdict": "APPROVE",
+          "round": 3,
+          "completed_at": "2026-12-02T00:34:13Z",
+          "verdict_sha256": "c92699231588de7eebf13cb61c60cc9381453582a780b6d2ef91695d47c4229a",
+          "run_ref": "codex:20261202T003221Z-08e58760",
+          "reviewer_model": "openai/gpt-6.1-sol"
+        }
+      },
+      "functional_acceptance_status": null,
+      "blocking_decisions": [],
+      "review_round_counts": {
+        "plan": {
+          "local": 3,
+          "external": 1
+        },
+        "implementation": {
+          "local": 0,
+          "external": 0
+        }
+      },
+      "state_revision": 12,
+      "last_transition": "2026-12-02T00:35:41Z",
+      "feedback_layout": "scoped",
+      "plan_review_binding": {
+        "status": "BOUND",
+        "at": "2026-12-02T00:28:41Z",
+        "consumed": {
+          "review_content_id": "af252500c637a69e5f70c9c800eb8d6ecfd5f976a60fd9b9d781b886c1bad557",
+          "plan_revision": 2,
+          "legacy": false
+        },
+        "published": {
+          "review_content_id": "cd4f2a433790ff492b73beb734606f13e2313c3720d9ee76f75cd4762701cb18",
+          "plan_revision": 3
+        },
+        "bound": {
+          "review_content_id": "cd4f2a433790ff492b73beb734606f13e2313c3720d9ee76f75cd4762701cb18",
+          "bundle_id": "92b679e9f8f5482dae7f3d4c6a812ce927087893581c1730163fb79ef6951a46",
+          "plan_revision": 3
+        }
+      },
+      "consumed_plan_review_content_ids": [
+        "8b943372d007a5e68b68ac46ae02c622e0f32b971c8db26b6b8f8b971685bd31",
+        "af252500c637a69e5f70c9c800eb8d6ecfd5f976a60fd9b9d781b886c1bad557"
+      ],
+      "optional_findings": {
+        "F-2cfe1e168e3d": {
+          "digest": "2cfe1e168e3d145338461bf4acf838c09d2bcf060aaa8814f4c19d1d09e94bde",
+          "text": "**LPR1-003: `tests/test_docs.py` is the docs checker's test file.** Its module docstring says it tests `tools/check_docs.py` and that the command rule never starts a process; `BacklogPageTest` runs `scripts/workflow_backlog.py` as a subprocess. Either update the docstring to cover the new class, or put the class in a new `tests/test_backlog_page.py` (discovered automatically by `tests/parallel/inventory.py`'s `tests/test_*.py` rule; it would then need the same implementation-stage protection).",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 1,
+              "review_content_id": "8b943372d007a5e68b68ac46ae02c622e0f32b971c8db26b6b8f8b971685bd31",
+              "verdict": "REVISE",
+              "at": "2026-12-02T00:21:35Z"
+            }
+          ]
+        },
+        "F-ca2b896b7d37": {
+          "digest": "ca2b896b7d3741422bd7fa08783ef627fd6f05ceb69026627754346eb66b3cc0",
+          "text": "**LPR1-004: `docs/items/` is not classified.** BACKLOG_FILE.md (\"Items in flight at adoption\") says to add the declared file, the roadmap and the prefix `docs/items/` as excluded entries at both stages; the declaration adds `docs/backlog.yaml` only (the roadmap is already excluded). Harmless while no item has a `detail` page; say so in section 3, or add the prefix.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 1,
+              "review_content_id": "8b943372d007a5e68b68ac46ae02c622e0f32b971c8db26b6b8f8b971685bd31",
+              "verdict": "REVISE",
+              "at": "2026-12-02T00:21:35Z"
+            }
+          ]
+        },
+        "F-2a4121ea989e": {
+          "digest": "2a4121ea989e97ea894115bcd9969a312f2cf6ec8caa606760c56dcf676c64c1",
+          "text": "**LPR1-005: the \"No internal id\" sentence is inexact.** Section 2 says the generated page and the file name only item ids, but three titles carry M3, C10 and C11. That is fine (`docs/ROADMAP.md` is not in `USER_PAGES`, so the internal-id rule does not read it); reword the sentence so it does not claim otherwise.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 1,
+              "review_content_id": "8b943372d007a5e68b68ac46ae02c622e0f32b971c8db26b6b8f8b971685bd31",
+              "verdict": "REVISE",
+              "at": "2026-12-02T00:21:35Z"
+            }
+          ]
+        }
       }
     }
   }
