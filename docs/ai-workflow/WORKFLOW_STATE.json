@@ -47741,7 +47741,7 @@
       "registry_path": "docs/ai-workflow/registry/backlog-nits-wm-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/backlog-nits-wm-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "AWAITING_LOCAL_IMPLEMENTATION_REVIEW",
+      "phase": "AWAITING_FUNCTIONAL_REVIEW",
       "plan_revision": 1,
       "implementation_revision": 1,
       "functional_review_round": null,
@@ -47850,7 +47850,90 @@
           "workflow_release": "2.29.16"
         }
       },
-      "technical_approval": null,
+      "technical_approval": {
+        "status": "CURRENT",
+        "basis": "POLICY_SATISFIED",
+        "reviewed_bundle_id": "4d6959434759232a5d25de5b3ece2b350164ea24ff084f82f5cab77bbad70869",
+        "approved_review_content_id": "a74f81c84d560839a647477a0e55f422551d59ec07d59eedbbb33bb17924d75f",
+        "review_content_manifest": [
+          {
+            "path": "docs/ai-workflow/registry/backlog-nits-wm-artifacts.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "e393ebe888fc75db4c84025ff690976a3c0d82c9"
+          },
+          {
+            "path": "tests/test_docs.py",
+            "exists": true,
+            "mode": "100644",
+            "blob": "3be5a0e5b39bd303de3d9f3fc082d048922c3c32"
+          }
+        ],
+        "reviewed_content_commit": "3664fc78fafce40cf371de8271ef976f23dbf77d",
+        "legacy_evidence": null,
+        "user_confirmation": "policy:bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+        "waived_guarantees": [],
+        "recorded_at": "2026-12-03T17:02:37Z",
+        "policy_evidence": {
+          "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+          "policy_source": "default",
+          "file_digest": null,
+          "adopted_digest": null,
+          "adopted_at": null,
+          "requirements": [
+            {
+              "id": "gate_reachable",
+              "met": true,
+              "detail": "the approval gate is reachable"
+            },
+            {
+              "id": "verdict_approve_bound",
+              "met": true,
+              "detail": "the latest verdict is APPROVE and names the current bundle"
+            },
+            {
+              "id": "distinct_reviewer_models",
+              "met": true,
+              "detail": "families 'anthropic' and 'openai' differ"
+            },
+            {
+              "id": "review_evidence_audited",
+              "met": true,
+              "detail": "both stages carry the audit keys"
+            }
+          ],
+          "inputs": {
+            "review_content_id": "a74f81c84d560839a647477a0e55f422551d59ec07d59eedbbb33bb17924d75f",
+            "ledger": {
+              "local": {
+                "bundle_id": "4d6959434759232a5d25de5b3ece2b350164ea24ff084f82f5cab77bbad70869",
+                "verdict": "APPROVE",
+                "round": 1,
+                "verdict_sha256": "ba8cdac64d86272297b457dc69ff6f60150601a0bcd6a2f84748202a52870772",
+                "ledger_entry_sha256": "d4a87bf0f0646027464ed4ad5b59e6afb0423cd19b844f537cc8ebd88249d568",
+                "run_ref": "session:local .ai-review/backlog-nits-wm/feedback/REVIEW_FEEDBACK.md",
+                "reviewer_model": "anthropic/claude-opus-5-5"
+              },
+              "manual": {
+                "bundle_id": "4d6959434759232a5d25de5b3ece2b350164ea24ff084f82f5cab77bbad70869",
+                "verdict": "APPROVE",
+                "round": 1,
+                "verdict_sha256": "05c54c8d6df9417e3b2edacced92167ef8dd981399ed0537cd53b0623cca944a",
+                "ledger_entry_sha256": "c7516b8057119f2ef1775143bfe15a9d8bc2fb37c82468a24b21b6ffd902e301",
+                "run_ref": "codex:20261203T170004Z-5e668a0f",
+                "reviewer_model": "openai/gpt-6.1-sol"
+              }
+            },
+            "gate_status_digest": "208019226c6b1f204dc9cf40421b18bfb7dcdd87f3fee052ed0d7e6aa156165f"
+          },
+          "floor_digest": null,
+          "trust": {
+            "review_verdicts": "orchestrator"
+          },
+          "evaluated_at": "2026-12-03T17:02:37Z",
+          "workflow_release": "2.29.16"
+        }
+      },
       "technical_review_block_pins": [],
       "plan_review_stages": {
         "review_content_id": "0d4e24894161e1ba6fa3280c600a8b776e2adf0ca08ca4dfad49f298e59b36be",
@@ -47881,12 +47964,12 @@
           "external": 1
         },
         "implementation": {
-          "local": 0,
-          "external": 0
+          "local": 1,
+          "external": 1
         }
       },
-      "state_revision": 11,
-      "last_transition": "2026-12-03T16:55:11Z",
+      "state_revision": 14,
+      "last_transition": "2026-12-03T17:02:37Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
         "status": "BOUND",
@@ -47944,6 +48027,27 @@
               "at": "2026-12-03T16:15:19Z"
             }
           ]
+        }
+      },
+      "implementation_review_stages": {
+        "review_content_id": "a74f81c84d560839a647477a0e55f422551d59ec07d59eedbbb33bb17924d75f",
+        "LOCAL_MODEL_IMPLEMENTATION_REVIEW": {
+          "bundle_id": "4d6959434759232a5d25de5b3ece2b350164ea24ff084f82f5cab77bbad70869",
+          "verdict": "APPROVE",
+          "round": 1,
+          "completed_at": "2026-12-03T16:58:30Z",
+          "verdict_sha256": "ba8cdac64d86272297b457dc69ff6f60150601a0bcd6a2f84748202a52870772",
+          "run_ref": "session:local .ai-review/backlog-nits-wm/feedback/REVIEW_FEEDBACK.md",
+          "reviewer_model": "anthropic/claude-opus-5-5"
+        },
+        "MANUAL_EXTERNAL_IMPLEMENTATION_REVIEW": {
+          "bundle_id": "4d6959434759232a5d25de5b3ece2b350164ea24ff084f82f5cab77bbad70869",
+          "verdict": "APPROVE",
+          "round": 1,
+          "completed_at": "2026-12-03T17:01:13Z",
+          "verdict_sha256": "05c54c8d6df9417e3b2edacced92167ef8dd981399ed0537cd53b0623cca944a",
+          "run_ref": "codex:20261203T170004Z-5e668a0f",
+          "reviewer_model": "openai/gpt-6.1-sol"
         }
       }
     }
