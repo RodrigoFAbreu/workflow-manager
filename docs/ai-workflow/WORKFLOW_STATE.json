@@ -47741,18 +47741,22 @@
       "registry_path": "docs/ai-workflow/registry/backlog-nits-wm-registry.json",
       "mapping_path": "docs/ai-workflow/requirements/backlog-nits-wm-mapping.json",
       "governing_workflow_version": "2.2",
-      "phase": "IMPLEMENTING",
+      "phase": "SELF_REVIEWING_IMPLEMENTATION",
       "plan_revision": 1,
       "implementation_revision": null,
       "functional_review_round": null,
       "base_commit": "c9537cb49a8c560e8e81fc0c9586c753ca6a42ab",
       "reviewed_implementation_head": null,
       "current_checkpoint_id": null,
-      "last_completed_checkpoint_id": "CP1",
+      "last_completed_checkpoint_id": "CP2",
       "checkpoints": {
         "CP1": {
           "status": "COMPLETE",
           "start_commit": "6469858c231466fa53caf8b1aa96e87b641ce2a4"
+        },
+        "CP2": {
+          "status": "COMPLETE",
+          "start_commit": "9c9ef889fdb9176f8ca387c0123342accb2e2d72"
         }
       },
       "current_bundle_id": "6240a12b51e1f7a314bc8fe10713c7875f97d9c414e9ba1f74074b67c2395378",
@@ -47881,8 +47885,8 @@
           "external": 0
         }
       },
-      "state_revision": 8,
-      "last_transition": "2026-12-03T16:19:15Z",
+      "state_revision": 10,
+      "last_transition": "2026-12-03T16:37:17Z",
       "feedback_layout": "scoped",
       "plan_review_binding": {
         "status": "BOUND",

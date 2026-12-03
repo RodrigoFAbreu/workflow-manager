@@ -529,3 +529,13 @@ class BacklogPageTest(unittest.TestCase):
         self.assertEqual(done.returncode, 2, done.stderr)
         self.assertIn("backlog_invalid", done.stderr)
         self.assertEqual(self._bytes(root), before)
+
+    def test_the_header_links_both_roadmaps(self) -> None:
+        # The file is not a protected deliverable (acceptance edits its status), so this
+        # stands in for the protection of the two links in its comment header.
+        lines = (REPO_ROOT / "docs" / "backlog.yaml").read_text(encoding="utf-8").splitlines()
+        comments = [line for line in lines if line.lstrip().startswith("#")]
+        for repo in ("workflow", "workflow-controller"):
+            url = f"https://github.com/RodrigoFAbreu/{repo}/blob/main/docs/ROADMAP.md"
+            self.assertEqual(sum(line.count(url) for line in comments), 1, url)
+            self.assertEqual(sum(line.count(url) for line in lines), 1, url)
