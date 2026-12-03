@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "active_work_item_id": null,
+  "active_work_item_id": "backlog-nits-wm",
   "work_items": {
     "plan-amendment-mechanism": {
       "work_item_type": "process",
@@ -47730,6 +47730,212 @@
         },
         "evaluated_at": "2026-12-02T02:19:25Z",
         "workflow_release": "2.29.16"
+      }
+    },
+    "backlog-nits-wm": {
+      "work_item_type": "process",
+      "work_item_kind": "process",
+      "work_item_id": "backlog-nits-wm",
+      "parent_work_item_id": null,
+      "plan_path": "docs/ai-workflow/WORKFLOW_MANAGER_BACKLOG_NITS_WM_PLAN.md",
+      "registry_path": "docs/ai-workflow/registry/backlog-nits-wm-registry.json",
+      "mapping_path": "docs/ai-workflow/requirements/backlog-nits-wm-mapping.json",
+      "governing_workflow_version": "2.2",
+      "phase": "IMPLEMENTING",
+      "plan_revision": 1,
+      "implementation_revision": null,
+      "functional_review_round": null,
+      "base_commit": "c9537cb49a8c560e8e81fc0c9586c753ca6a42ab",
+      "reviewed_implementation_head": null,
+      "current_checkpoint_id": null,
+      "last_completed_checkpoint_id": null,
+      "checkpoints": {},
+      "current_bundle_id": "6240a12b51e1f7a314bc8fe10713c7875f97d9c414e9ba1f74074b67c2395378",
+      "plan_approval": {
+        "status": "CURRENT",
+        "basis": "POLICY_SATISFIED",
+        "reviewed_bundle_id": "6240a12b51e1f7a314bc8fe10713c7875f97d9c414e9ba1f74074b67c2395378",
+        "approved_review_content_id": "0d4e24894161e1ba6fa3280c600a8b776e2adf0ca08ca4dfad49f298e59b36be",
+        "review_content_manifest": [
+          {
+            "path": "docs/ai-workflow/WORKFLOW_MANAGER_BACKLOG_NITS_WM_PLAN.md",
+            "exists": true,
+            "mode": "100644",
+            "blob": "cb275e73f767a9e87f44f9b8c1fa07bf065b75ed"
+          },
+          {
+            "path": "docs/ai-workflow/registry/backlog-nits-wm-registry.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "44568909c2b066cab7aa6a8410e01c929ff2ae01"
+          },
+          {
+            "path": "docs/ai-workflow/requirements/backlog-nits-wm-mapping.json",
+            "exists": true,
+            "mode": "100644",
+            "blob": "8a5351b3aac4e7a60b25d16d97aabe869118c775"
+          }
+        ],
+        "reviewed_content_commit": null,
+        "legacy_evidence": null,
+        "user_confirmation": "policy:bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+        "waived_guarantees": [],
+        "recorded_at": "2026-12-03T16:17:11Z",
+        "policy_evidence": {
+          "policy_digest": "bae758b4f4ce132042f656ca8ff42d47634c2abae3b005efbb3aa2c9513e56a3",
+          "policy_source": "default",
+          "file_digest": null,
+          "adopted_digest": null,
+          "adopted_at": null,
+          "requirements": [
+            {
+              "id": "gate_reachable",
+              "met": true,
+              "detail": "the approval gate is reachable"
+            },
+            {
+              "id": "verdict_approve_bound",
+              "met": true,
+              "detail": "the latest verdict is APPROVE and names the current bundle"
+            },
+            {
+              "id": "distinct_reviewer_models",
+              "met": true,
+              "detail": "families 'anthropic' and 'openai' differ"
+            },
+            {
+              "id": "review_evidence_audited",
+              "met": true,
+              "detail": "both stages carry the audit keys"
+            }
+          ],
+          "inputs": {
+            "review_content_id": "0d4e24894161e1ba6fa3280c600a8b776e2adf0ca08ca4dfad49f298e59b36be",
+            "ledger": {
+              "local": {
+                "bundle_id": "6240a12b51e1f7a314bc8fe10713c7875f97d9c414e9ba1f74074b67c2395378",
+                "verdict": "APPROVE",
+                "round": 1,
+                "verdict_sha256": "b6b4961a578c698cc3d509026280b02e71ec2e5390c3c5c1bd85cf68d492f5f6",
+                "ledger_entry_sha256": "6d6bdc70b47949c1a1d2015961214bf2dde2250e179b7e543ac6562da4c15b1f",
+                "run_ref": "session:local .ai-review/backlog-nits-wm/feedback/REVIEW_FEEDBACK.md",
+                "reviewer_model": "anthropic/claude-opus-5-5"
+              },
+              "manual": {
+                "bundle_id": "6240a12b51e1f7a314bc8fe10713c7875f97d9c414e9ba1f74074b67c2395378",
+                "verdict": "APPROVE",
+                "round": 1,
+                "verdict_sha256": "c5a5f376c6b90f3007e354804e06fdb63fc4f487d4c0c17fb5d819954a049794",
+                "ledger_entry_sha256": "afdd51dd2efe29d023f90796e14fb91be97a841b4063a9eba14ff8d5ff20c90a",
+                "run_ref": "codex:20261203T161254Z-2c8a71c0",
+                "reviewer_model": "openai/gpt-6.1-sol"
+              }
+            },
+            "gate_status_digest": "208019226c6b1f204dc9cf40421b18bfb7dcdd87f3fee052ed0d7e6aa156165f"
+          },
+          "floor_digest": null,
+          "trust": {
+            "review_verdicts": "orchestrator"
+          },
+          "evaluated_at": "2026-12-03T16:17:11Z",
+          "workflow_release": "2.29.16"
+        }
+      },
+      "technical_approval": null,
+      "technical_review_block_pins": [],
+      "plan_review_stages": {
+        "review_content_id": "0d4e24894161e1ba6fa3280c600a8b776e2adf0ca08ca4dfad49f298e59b36be",
+        "LOCAL_MODEL_PLAN_REVIEW": {
+          "bundle_id": "6240a12b51e1f7a314bc8fe10713c7875f97d9c414e9ba1f74074b67c2395378",
+          "verdict": "APPROVE",
+          "round": 1,
+          "completed_at": "2026-12-03T16:11:38Z",
+          "verdict_sha256": "b6b4961a578c698cc3d509026280b02e71ec2e5390c3c5c1bd85cf68d492f5f6",
+          "run_ref": "session:local .ai-review/backlog-nits-wm/feedback/REVIEW_FEEDBACK.md",
+          "reviewer_model": "anthropic/claude-opus-5-5"
+        },
+        "MANUAL_EXTERNAL_PLAN_REVIEW": {
+          "bundle_id": "6240a12b51e1f7a314bc8fe10713c7875f97d9c414e9ba1f74074b67c2395378",
+          "verdict": "APPROVE",
+          "round": 1,
+          "completed_at": "2026-12-03T16:15:19Z",
+          "verdict_sha256": "c5a5f376c6b90f3007e354804e06fdb63fc4f487d4c0c17fb5d819954a049794",
+          "run_ref": "codex:20261203T161254Z-2c8a71c0",
+          "reviewer_model": "openai/gpt-6.1-sol"
+        }
+      },
+      "functional_acceptance_status": null,
+      "blocking_decisions": [],
+      "review_round_counts": {
+        "plan": {
+          "local": 1,
+          "external": 1
+        },
+        "implementation": {
+          "local": 0,
+          "external": 0
+        }
+      },
+      "state_revision": 6,
+      "last_transition": "2026-12-03T16:17:11Z",
+      "feedback_layout": "scoped",
+      "plan_review_binding": {
+        "status": "BOUND",
+        "at": "2026-12-03T15:53:15Z",
+        "consumed": null,
+        "published": {
+          "review_content_id": "0d4e24894161e1ba6fa3280c600a8b776e2adf0ca08ca4dfad49f298e59b36be",
+          "plan_revision": 1
+        },
+        "bound": {
+          "review_content_id": "0d4e24894161e1ba6fa3280c600a8b776e2adf0ca08ca4dfad49f298e59b36be",
+          "bundle_id": "6240a12b51e1f7a314bc8fe10713c7875f97d9c414e9ba1f74074b67c2395378",
+          "plan_revision": 1
+        }
+      },
+      "optional_findings": {
+        "F-c5323138ccea": {
+          "digest": "c5323138ccea7d4432f793736d4d874f5126743a32fc483bd232770491a36ee8",
+          "text": "Section 1 and section 2 place the sentence \"linked, not copied\" at `docs/backlog.yaml` lines 17-19; on the base commit it is at lines 16-18 (line 16 starts \"# The Workflow's own plans and defects\", line 18 carries \"linked, not copied. Controller releases are installed\"). The edit is defined by its text, so nothing breaks; correct the numbers when the plan is next touched, or ignore.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 1,
+              "review_content_id": "0d4e24894161e1ba6fa3280c600a8b776e2adf0ca08ca4dfad49f298e59b36be",
+              "verdict": "APPROVE",
+              "at": "2026-12-03T16:11:38Z"
+            }
+          ]
+        },
+        "F-657fd974ecc3": {
+          "digest": "657fd974ecc3790fb0cbaca2780022e1af69813a8250788639b80c08a0698ad5",
+          "text": "Functional-review flow 9's second half (\"the same run with the Workflow URL line deleted from a scratch copy of `docs/backlog.yaml`\") cannot be done with `python3 tests/run_all.py --select test_docs.py`: the test reads the repository file through the module's `REPO_ROOT`, so a scratch copy of the YAML alone changes nothing. The functional checklist should spell out section 3's method (a copy of the test module with `REPO_ROOT` pointed at a scratch tree holding the mutated file) so the reviewer can run it as written.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "LOCAL_MODEL_PLAN_REVIEW",
+              "round": 1,
+              "review_content_id": "0d4e24894161e1ba6fa3280c600a8b776e2adf0ca08ca4dfad49f298e59b36be",
+              "verdict": "APPROVE",
+              "at": "2026-12-03T16:11:38Z"
+            }
+          ]
+        },
+        "F-777c0eefdc16": {
+          "digest": "777c0eefdc16b69297c107e5dadee3fcf358be735d8a277b11fab3c1737cf738",
+          "text": "Clarify section 2’s “No internal id … in the header or the page” statement. `scripts/workflow_backlog.py:737` includes each item’s ID in its generated row, so the planned row will contain `backlog-nits-wm`. Limit that wording to the header or explicitly allow generated item IDs.",
+          "raised": [
+            {
+              "stage": "plan",
+              "role": "MANUAL_EXTERNAL_PLAN_REVIEW",
+              "round": 1,
+              "review_content_id": "0d4e24894161e1ba6fa3280c600a8b776e2adf0ca08ca4dfad49f298e59b36be",
+              "verdict": "APPROVE",
+              "at": "2026-12-03T16:15:19Z"
+            }
+          ]
+        }
       }
     }
   }
