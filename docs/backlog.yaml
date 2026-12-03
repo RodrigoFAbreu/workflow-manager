@@ -55,6 +55,6 @@ items:
     order: 5
   - id: backlog-nits-wm
     title: Link the Workflow and Controller roadmaps in the backlog file header and pin the links
-    status: in-progress
+    status: done
     order: 6
     size: 2

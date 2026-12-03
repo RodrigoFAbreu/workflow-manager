@@ -1,0 +1,18 @@
+{
+  "dispositions": {
+    "F-657fd974ecc3": {
+      "disposition": "dropped",
+      "reason": "Plan/checklist note: the second half of flow 9 was exercised by the executor's scratch mutations; the checklist wording does not change the result."
+    },
+    "F-777c0eefdc16": {
+      "disposition": "dropped",
+      "reason": "Plan wording about internal ids; the generated row carries the item id by design."
+    },
+    "F-c5323138ccea": {
+      "disposition": "dropped",
+      "reason": "Plan line numbers: the edit is defined by its text; nothing breaks."
+    }
+  },
+  "schema_version": 1,
+  "work_item_id": "backlog-nits-wm"
+}
