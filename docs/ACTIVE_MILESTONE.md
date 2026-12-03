@@ -68,6 +68,7 @@ None. The flows read the working tree and the base commit.
    - M1, base header with no URLs: `git show c9537cb49a8c560e8e81fc0c9586c753ca6a42ab:docs/backlog.yaml > docs/backlog.yaml`. Expect exit 1, the assertion names a roadmap URL.
    - M2, Controller URL removed, Workflow URL kept: `sed -i '/workflow-controller\/blob\/main\/docs\/ROADMAP.md/d' docs/backlog.yaml`. Expect exit 1.
    - M3, Workflow URL written twice: `sed -i '1a # https://github.com/RodrigoFAbreu/workflow/blob/main/docs/ROADMAP.md' docs/backlog.yaml`. Expect exit 1 (the count is 2, not 1).
+   - M4, Workflow URL removed, Controller URL kept (the plan's flow 9): `sed -i '/RodrigoFAbreu\/workflow\/blob\/main\/docs\/ROADMAP.md/d' docs/backlog.yaml`. Expect exit 1.
 
 10. **Targeted run (full environment).** `python3 tests/run_all.py --select test_docs.py`. Expect exit 0. This is a targeted run, not a gate: the full gate already passed at `3664fc7`. It needs a primed release cache (first run needs the network or `WORKFLOW_MANAGER_RELEASE_SOURCE`). If the sandbox cannot prime it, record flow 10 as `failed` with reason `environment` and quote the `PrimingError` text.
 
