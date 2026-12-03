@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "work_item_id": "backlog-nits-wm",
+  "requirements": {
+    "R1": {
+      "description": "The comment header of docs/backlog.yaml carries the Workflow and Controller roadmap URLs, and the item has its entry in the file",
+      "checkpoint_ids": [
+        "CP1"
+      ]
+    },
+    "R2": {
+      "description": "A test pins the two roadmap links in the header",
+      "checkpoint_ids": [
+        "CP2"
+      ]
+    }
+  }
+}
