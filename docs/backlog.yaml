@@ -14,8 +14,10 @@
 # declared this file).
 #
 # The Workflow's own plans and defects are in the workflow repository's
-# roadmap, and the Controller's in the Controller repository's. They are
-# linked, not copied. Controller releases are installed into the shared
+# roadmap (https://github.com/RodrigoFAbreu/workflow/blob/main/docs/ROADMAP.md),
+# and the Controller's in the Controller repository's
+# (https://github.com/RodrigoFAbreu/workflow-controller/blob/main/docs/ROADMAP.md).
+# They are linked, not copied. Controller releases are installed into the shared
 # Controller only between milestones, when no lane is running one.
 #
 # Principles:
@@ -51,3 +53,8 @@ items:
     title: "Retire the --manager-root alias: a breaking feat! change and a Manager major release, so keep it until a breaking release has another reason"
     status: idea
     order: 5
+  - id: backlog-nits-wm
+    title: Link the Workflow and Controller roadmaps in the backlog file header and pin the links
+    status: in-progress
+    order: 6
+    size: 2
