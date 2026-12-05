@@ -210,6 +210,11 @@
       "manifest_sha256": "9d164e92c5d9f850f086317f9463f8b334ea13ccfcb54d77f6557c4373bc964e",
       "sha256": "3fe3adb0e7c07de598fd04fb0b57ea113af7d235dbfed9aa1df54db1f9ec8e90"
     },
+    "2.29.18": {
+      "archive": "workflow-2.29.18.tar.gz",
+      "manifest_sha256": "9e53ce8978d5cbd47fa425a1670abac395dd80fc2a734c0c5bc13a096c9db7a0",
+      "sha256": "5411bb85ef545e624d5a1d4a6022950bea1a6c8fb18692b6314ef137c1ba19ae"
+    },
     "2.29.2": {
       "archive": "workflow-2.29.2.tar.gz",
       "manifest_sha256": "dd90103f2bae4d135e14b1e206054d46c9a6b873c165e418c2fa9ced2417591f",
