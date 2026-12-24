@@ -389,7 +389,8 @@ def run_command(args, preflight, *, environ=None, **seams) -> int:
                 return _fail(failed.cause, failed.step)
             recorder = _Recorder(audit, policy_digest, digest)
             result = retention_run.run(args.target, plan, emit if as_json else None,
-                                       unattended=True, observer=recorder,
+                                       script=cleared.script, unattended=True,
+                                       observer=recorder,
                                        audit_where=str(audit.path),
                                        closing="" if prune_on else None)
             cleanup_stopped = result.exit_code != 0
@@ -425,7 +426,7 @@ def run_command(args, preflight, *, environ=None, **seams) -> int:
             prune_outcome = "not-attempted"
         elif prune_on:
             prune_result = retention_prune.run_phase(
-                args.target, unattended, policy_digest, emit,
+                args.target, unattended, policy_digest, emit, script=cleared.script,
                 observer=_prune_observer(audit, policy_digest), audit_where=str(audit.path))
             prune_outcome = prune_result.outcome
             ttl, cap = unattended["ttl_days"], unattended["prune_max_per_run"]

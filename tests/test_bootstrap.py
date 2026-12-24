@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -26,8 +27,11 @@ import workflow_manager.cli as cli_module
 import workflow_manager.install as install_module
 import workflow_manager.package as package_module
 from workflow_manager import source as release_source
-from workflow_manager.fixture import init_git_repo
+from workflow_manager.fixture import configure_throwaway_repo, init_git_repo
 from workflow_manager.install import (
+    GIT_DETAIL,
+    OUTSIDE_DETAIL,
+    UNKNOWN_GIT_DETAIL,
     AlreadyManagedError,
     CollisionError,
     DriftError,
@@ -762,6 +766,302 @@ class TestBootstrapDoesNotClobberTheRepositorysOwnFiles(BootstrapCase):
         with self.assertRaises(CollisionError):
             update(self.target, nxt, now=FIXED_NOW)
         self.assertEqual(mine.read_text(), "# mine\n")
+
+
+class TestNothingOutsideTheRepositoryIsTouched(BootstrapCase):
+    """A repository can hold links, and a record, that someone else made."""
+
+    def setUp(self):
+        super().setUp()
+        self.outside = Path(self._tmp.name) / "outside"
+        self.outside.mkdir()
+        self.victim = self.outside / "victim"
+        self.victim.write_text("not the Manager's\n")
+
+    def tearDown(self):
+        self.assertEqual([p.name for p in self.outside.iterdir()], ["victim"])
+        self.assertEqual(self.victim.read_text(), "not the Manager's\n")
+        super().tearDown()
+
+    def link(self, rel, to):
+        path = self.target / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        path.unlink(missing_ok=True)
+        path.symlink_to(to)
+        return path
+
+    def claim(self, rel, digest=None):
+        path = self.target / ".workflow-manager/installation.json"
+        record = json.loads(path.read_text())
+        record["managed"][rel] = {"sha256": digest or sha256(self.victim.read_bytes()),
+                                  "executable": False}
+        path.write_text(json.dumps(record))
+
+    def entries(self):
+        return {str(p): p.readlink() if p.is_symlink() else p.is_file() and p.read_bytes()
+                for p in self.target.rglob("*")}
+
+    def refused(self, call, *paths, detail=OUTSIDE_DETAIL):
+        before = self.entries()
+        with self.assertRaises(CollisionError) as caught:
+            call()
+        self.assertEqual([(c.path, c.detail) for c in caught.exception.collisions
+                          if c.path in paths], [(p, detail) for p in paths])
+        self.assertEqual(self.entries(), before)
+
+    def test_a_link_at_the_temporary_record_is_replaced_not_followed(self):
+        for operation in (bootstrap, update):
+            tmp = self.link(".workflow-manager/installation.json.tmp", self.victim)
+            operation(self.target, self.release, now=FIXED_NOW)
+            self.assertFalse(tmp.is_symlink())
+            self.assertFalse((self.target / ".workflow-manager/installation.json").is_symlink())
+            self.assertEqual(drift(self.target, self.release), [])
+
+    def test_a_link_out_at_a_written_path_is_refused(self):
+        state = "docs/ai-workflow/WORKFLOW_STATE.json"
+        for rel, to in (("scripts/workflow_state.py", self.victim),
+                        ("scripts/workflow_state.py", self.outside / "absent"),
+                        (state, self.outside / "absent"),
+                        (".gitignore", self.victim), ("CLAUDE.md", self.victim)):
+            for force in (False, True):
+                with self.subTest(rel=rel, to=to.name, force=force):
+                    path = self.link(rel, to)
+                    self.refused(lambda: bootstrap(self.target, self.release, force=force,
+                                                   now=FIXED_NOW), rel)
+                    path.unlink()
+
+    def test_a_linked_folder_is_refused(self):
+        self.link("scripts", self.outside)
+        for force in (False, True):
+            self.refused(lambda: bootstrap(self.target, self.release, force=force, now=FIXED_NOW),
+                         "scripts/workflow_state.py")
+        (self.target / "scripts").unlink()
+        self.link(".workflow-manager", self.outside)
+        self.refused(lambda: bootstrap(self.target, self.release, now=FIXED_NOW),
+                     ".workflow-manager/installation.json")
+
+    def test_an_update_refuses_the_same(self):
+        bootstrap(self.target, self.release, now=FIXED_NOW)
+        self.link("scripts", self.outside)
+        for force in (False, True):
+            self.refused(lambda: update(self.target, self.release, force=force, now=FIXED_NOW),
+                         "scripts/workflow_state.py")
+
+    def test_a_recorded_path_outside_is_never_removed(self):
+        for rel in ("../outside/victim", str(self.victim), "linked/victim"):
+            with self.subTest(rel=rel):
+                bootstrap(self.target, self.release, now=FIXED_NOW)
+                self.link("linked", self.outside)
+                self.claim(rel)
+                self.refused(lambda: uninstall(self.target), rel)
+                for force in (False, True):
+                    self.refused(lambda: update(self.target, self.release, force=force,
+                                                now=FIXED_NOW), rel)
+                # The record's digest need not match the file for it to be deleted.
+                self.claim(rel, "0" * 64)
+                self.refused(lambda: uninstall(self.target), rel)
+                self.refused(lambda: update(self.target, self.release, force=True, now=FIXED_NOW),
+                             rel)
+                shutil.rmtree(self.target / ".workflow-manager")
+
+    def test_links_that_stay_inside_still_work(self):
+        self.link("CLAUDE.md", "AGENTS.md")
+        (self.target / "AGENTS.md").write_text("# Mine\n")
+        (self.target / "tools").mkdir()
+        self.link("scripts", "tools")
+        bootstrap(self.target, self.release, now=FIXED_NOW)
+        update(self.target, self.release, now=FIXED_NOW)
+        self.assertEqual(drift(self.target, self.release), [])
+        self.assertIn("# Mine", (self.target / "AGENTS.md").read_text())
+        uninstall(self.target)
+        self.assertFalse(is_managed(self.target))
+        self.assertTrue((self.target / "scripts").is_symlink())
+        self.assertEqual(list((self.target / "tools").iterdir()), [])
+
+    def test_a_written_path_that_leads_into_git_is_refused(self):
+        (self.target / ".git/config-link").symlink_to("config")
+        for rel, to, path in ((".gitignore", ".git/config", ".gitignore"),
+                              ("CLAUDE.md", ".git/config-link", "CLAUDE.md"),
+                              ("CLAUDE.md", ".git/absent", "CLAUDE.md"),
+                              ("scripts", ".git/hooks", "scripts/workflow_state.py"),
+                              (".workflow-manager", ".git", ".workflow-manager/installation.json")):
+            (self.target / ".git/hooks").mkdir(exist_ok=True)
+            for force in (False, True):
+                with self.subTest(rel=rel, to=to, force=force):
+                    link = self.link(rel, to)
+                    self.refused(lambda: bootstrap(self.target, self.release, force=force,
+                                                   now=FIXED_NOW), path, detail=GIT_DETAIL)
+                    link.unlink()
+
+    def test_a_recorded_path_in_git_is_never_removed(self):
+        (self.target / "x").mkdir()
+        for rel in (".git/HEAD", "x/../.git/HEAD", "into/HEAD", ".git", ".git/absent"):
+            for digest in (sha256((self.target / ".git/HEAD").read_bytes()), "0" * 64):
+                with self.subTest(rel=rel, digest=digest[:4]):
+                    bootstrap(self.target, self.release, now=FIXED_NOW)
+                    self.link("into", ".git")
+                    self.claim(rel, digest)
+                    self.refused(lambda: uninstall(self.target), rel, detail=GIT_DETAIL)
+                    self.refused(lambda: update(self.target, self.release, force=True,
+                                                now=FIXED_NOW), rel, detail=GIT_DETAIL)
+                    shutil.rmtree(self.target / ".workflow-manager")
+
+    def git(self, *args, cwd=None):
+        return subprocess.run(["git", "-C", str(cwd or self.target), *args], check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def linked_worktree(self, main):
+        """Make `self.target` a linked worktree of the repository at `main`."""
+        shutil.rmtree(self.target)
+        init_git_repo(main)
+        self.git("commit", "-q", "--allow-empty", "-m", "one", cwd=main)
+        self.git("worktree", "add", "-q", str(self.target), cwd=main)
+        self.assertTrue((self.target / ".git").is_file())
+
+    def test_the_git_file_of_a_linked_worktree_is_never_removed(self):
+        self.linked_worktree(Path(self._tmp.name) / "main")
+        bootstrap(self.target, self.release, now=FIXED_NOW)
+        self.claim(".git")
+        self.refused(lambda: uninstall(self.target), ".git", detail=GIT_DETAIL)
+        self.refused(lambda: update(self.target, self.release, force=True, now=FIXED_NOW),
+                     ".git", detail=GIT_DETAIL)
+
+    def test_a_linked_worktree_works(self):
+        main = Path(self._tmp.name) / "main"
+        self.linked_worktree(main)
+        bootstrap(self.target, self.release, now=FIXED_NOW)
+        update(self.target, self.release, now=FIXED_NOW)
+        self.assertEqual(drift(self.target, self.release), [])
+        uninstall(self.target)
+        self.assertFalse(is_managed(self.target))
+        self.assertEqual(self.git("rev-parse", "--is-inside-work-tree"), "true")
+
+    def test_a_worktree_inside_a_bare_repository_works(self):
+        """Its common Git folder is above it, so that is not looked for."""
+        bare = Path(self._tmp.name) / "repo.git"
+        self.git("commit", "-q", "--allow-empty", "-m", "one")
+        self.git("clone", "-q", "--bare", str(self.target), str(bare))
+        configure_throwaway_repo(bare)
+        self.target = bare / "main"
+        self.git("worktree", "add", "-q", "-b", "side", str(self.target), cwd=bare)
+        bootstrap(self.target, self.release, now=FIXED_NOW)
+        update(self.target, self.release, now=FIXED_NOW)
+        uninstall(self.target)
+        self.assertFalse(is_managed(self.target))
+
+    def test_git_data_elsewhere_in_the_repository_is_never_touched(self):
+        """`.git` is a file that names a folder of the repository."""
+        for name, rel in (("data", "data/HEAD"), ("deep/er", "deep/er/objects/x"),
+                          ("data", "data/hooks/absent"), (".", "HEAD")):
+            with self.subTest(name=name, rel=rel):
+                target = self.target
+                if name == ".":
+                    for path in (target / ".git").iterdir():
+                        path.rename(target / path.name)
+                    (target / ".git").rmdir()
+                else:
+                    (target / name).parent.mkdir(exist_ok=True)
+                    (target / ".git").rename(target / name)
+                bootstrapped = lambda: bootstrap(target, self.release, now=FIXED_NOW)   # noqa: E731
+                if name != ".":
+                    # Recorded while `.git` is an ordinary folder.
+                    (target / name).rename(target / ".git")
+                    bootstrapped()
+                    (target / ".git").rename(target / name)
+                    (target / ".git").write_text(f"gitdir: {name}\n")
+                    self.assertEqual(self.git("rev-parse", "--absolute-git-dir"),
+                                     str((target / name).resolve()))
+                    (target / "into").symlink_to(name)
+                    for claimed in (rel, "into/" + rel.removeprefix(name + "/")):
+                        self.claim(claimed)
+                        self.refused(lambda: uninstall(target), claimed, detail=GIT_DETAIL)
+                        self.refused(lambda: update(target, self.release, force=True,
+                                                    now=FIXED_NOW), claimed, detail=GIT_DETAIL)
+                else:
+                    (target / ".git").write_text("gitdir: .\n")
+                    self.refused(bootstrapped, "CLAUDE.md", detail=GIT_DETAIL)
+                shutil.rmtree(target)
+                empty_repo(target)
+
+    def test_a_common_git_folder_in_the_repository_is_never_touched(self):
+        """`.git` is a file, its folder is outside, and only the common one is inside."""
+        bootstrap(self.target, self.release, now=FIXED_NOW)
+        self.git("commit", "-q", "--allow-empty", "-m", "one")
+        worktree = Path(self._tmp.name) / "worktree"
+        self.git("worktree", "add", "-q", str(worktree))
+        own = Path(self.git("rev-parse", "--absolute-git-dir", cwd=worktree))
+        moved = Path(self._tmp.name) / "own"
+        shutil.move(own, moved)
+        (self.target / ".git").rename(self.target / "common")
+        (moved / "commondir").write_text(str(self.target / "common") + "\n")
+        (self.target / ".git").write_text(f"gitdir: {moved}\n")
+        self.assertEqual(self.git("rev-parse", "--git-common-dir"),
+                         str((self.target / "common").resolve()))
+        self.claim("common/config")
+        self.refused(lambda: uninstall(self.target), "common/config", detail=GIT_DETAIL)
+
+    def test_a_worktree_s_own_git_folder_in_the_repository_is_never_touched(self):
+        """`.git` is a file, the common folder is outside, and only its own is inside."""
+        main = Path(self._tmp.name) / "main"
+        self.linked_worktree(main)
+        bootstrap(self.target, self.release, now=FIXED_NOW)
+        own = Path(self.git("rev-parse", "--absolute-git-dir"))
+        shutil.move(own, self.target / "own")
+        (self.target / "own/commondir").write_text(str(main / ".git") + "\n")
+        (self.target / ".git").write_text("gitdir: own\n")
+        self.assertEqual(self.git("rev-parse", "--absolute-git-dir"),
+                         str((self.target / "own").resolve()))
+        self.assertEqual(self.git("rev-parse", "--git-common-dir"), str((main / ".git").resolve()))
+        self.claim("own/HEAD")
+        self.refused(lambda: uninstall(self.target), "own/HEAD", detail=GIT_DETAIL)
+
+    def test_when_git_cannot_answer_only_a_git_file_is_refused(self):
+        no_git = mock.patch.dict(os.environ, {"PATH": str(self.outside)})
+        with no_git:
+            bootstrap(self.target, self.release, now=FIXED_NOW)
+            update(self.target, self.release, now=FIXED_NOW)
+            self.claim(".git/HEAD")
+            self.refused(lambda: uninstall(self.target), ".git/HEAD", detail=GIT_DETAIL)
+            shutil.rmtree(self.target / ".workflow-manager")
+            bootstrap(self.target, self.release, force=True, now=FIXED_NOW)
+        (self.target / ".git").rename(self.target / "data")
+        (self.target / ".git").write_text("gitdir: data\n")
+        calls = (lambda: uninstall(self.target),
+                 lambda: update(self.target, self.release, force=True, now=FIXED_NOW))
+        with no_git:
+            for call in calls:
+                self.refused(call, ".git", detail=UNKNOWN_GIT_DETAIL)
+        (self.target / ".git").write_text("gitdir: gone\n")
+        for call in calls:
+            self.refused(call, ".git", detail=UNKNOWN_GIT_DETAIL)
+        shutil.rmtree(self.target / ".workflow-manager")
+        for force in (False, True):
+            self.refused(lambda: bootstrap(self.target, self.release, force=force, now=FIXED_NOW),
+                         ".git", detail=UNKNOWN_GIT_DETAIL)
+
+    def test_names_that_only_begin_with_git_are_not_refused(self):
+        bootstrap(self.target, self.release, now=FIXED_NOW)
+        for rel in (".gitattributes", ".github/mine.yml"):
+            (self.target / rel).parent.mkdir(exist_ok=True)
+            (self.target / rel).write_text("x\n")
+            self.claim(rel)
+        uninstall(self.target)
+        self.assertFalse((self.target / ".gitattributes").exists())
+        self.assertFalse((self.target / ".github/mine.yml").exists())
+
+    def test_an_existing_state_file_may_be_a_link_out(self):
+        """It is read and never written."""
+        self.link("docs/ACTIVE_MILESTONE.md", self.victim)
+        bootstrap(self.target, self.release, now=FIXED_NOW)
+        update(self.target, self.release, now=FIXED_NOW)
+
+    def test_removing_a_link_that_points_outside_removes_only_the_link(self):
+        bootstrap(self.target, self.release, now=FIXED_NOW)
+        path = self.link("scripts/workflow_state.py", self.victim)
+        uninstall(self.target)
+        self.assertFalse(path.is_symlink())
 
 
 class TestInterruptedOperationsAreRerunnable(BootstrapCase):

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import shlex
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any, Callable
 
 from .compatibility import (  # noqa: F401  (re-exported: one home for the predicate)
@@ -36,6 +37,9 @@ from .compatibility import (  # noqa: F401  (re-exported: one home for the predi
     writes_withheld,
 )
 from .install import (
+    GIT_DETAIL,
+    OUTSIDE_DETAIL,
+    UNKNOWN_GIT_DETAIL,
     AlreadyManagedError,
     CollisionError,
     DriftError,
@@ -276,6 +280,22 @@ def _not_a_directory_tail(error: CollisionError) -> bool:
                for d in error.collisions)
 
 
+def force_cannot_help(error: CollisionError) -> bool:
+    """A path is refused because of where it leads (`install._forbidden_paths`)."""
+    return any(d.detail in (OUTSIDE_DETAIL, GIT_DETAIL, UNKNOWN_GIT_DETAIL)
+               for d in error.collisions)
+
+
+def forbidden_step(error: CollisionError, repo: str) -> str:
+    if any(d.detail == UNKNOWN_GIT_DETAIL for d in error.collisions):
+        check = git_command(Path(repo), "rev-parse", "--git-dir").render()
+        return (f"nothing was changed, and --force cannot go past this. Make sure `{check}` works, "
+                "then run the same command again")
+    return ("nothing was changed, and --force cannot go past this. Where a line names a link "
+            "you made, put a file or folder in its place. Where it names a path you do not "
+            "know, do not trust this repository's `.workflow-manager/installation.json`")
+
+
 # -- rows ---------------------------------------------------------------------
 
 def _target_not_found(error, context):
@@ -353,6 +373,9 @@ def _drift(error, context):
 def _collision(error, context):
     name = getattr(context.args, "command", "bootstrap")
     page_url = _url(PAGE_DATA)
+    if force_cannot_help(error):
+        # First: `--force` helps none of these, and a rerun as printed fails again.
+        return forbidden_step(error, str(context.target))
     if _not_a_directory_tail(error):
         plain, note = _command(context, name)
         if plain is None:

@@ -231,14 +231,16 @@ def _difference(document, plan: PrunePlan, form: str, item_id=None) -> str | Non
     return None
 
 
-def _engine(root: str, plan: PrunePlan, form: str, ids, calls: list, item_id=None):
+def _engine(root: str, plan: PrunePlan, form: str, ids, calls: list, script: Path,
+            item_id=None):
     """One engine call; returns its parsed document or raises `_Halt`."""
     calls.append((form, tuple(ids)))
     what = "dry run" if form == PRUNE else f"apply for {item_id}"
     result = "refused" if form == PRUNE else "failed"
     try:
         code, out, err = retention.launch_script(
-            Path(root), *argv_for(form, ids, plan.ttl_days, root), timeout=CALL_TIMEOUT_SECONDS)
+            Path(root), *argv_for(form, ids, plan.ttl_days, root), timeout=CALL_TIMEOUT_SECONDS,
+            script=script)
     except retention.ScriptTimeout:
         raise _Halt(f"the {what} did not finish within {CALL_TIMEOUT_SECONDS} seconds",
                     result=result) from None
@@ -266,13 +268,14 @@ def _engine(root: str, plan: PrunePlan, form: str, ids, calls: list, item_id=Non
     return document
 
 
-def run_phase(target, unattended: dict, policy_digest: str, emit=None, *, observer=None,
-              audit_where: str = "") -> PruneResult:
+def run_phase(target, unattended: dict, policy_digest: str, emit=None, *, script: Path,
+              observer=None, audit_where: str = "") -> PruneResult:
     """The prune phase of an unattended run. `unattended` is the adopted object (its
     `ttl_days` and `prune_max_per_run`) and `policy_digest` the digest the run started
-    under. `observer(step, item_id, result, engine_code, text, plan_digest)` writes one
-    audit line; it raises when the line cannot be written. Never raises for a failure
-    of the engine, the policy or the audit file: those are the `stop` of the result."""
+    under. `script` is the release's copy that the preflight cleared.
+    `observer(step, item_id, result, engine_code, text, plan_digest)` writes one audit line;
+    it raises when the line cannot be written. Never raises for a failure of the engine,
+    the policy or the audit file: those are the `stop` of the result."""
     if emit is None:
         def emit(line: str) -> None:
             print(line, flush=True)
@@ -336,7 +339,7 @@ def run_phase(target, unattended: dict, policy_digest: str, emit=None, *, observ
     if not still:
         return policy_changed(None)
     try:
-        outcome = retention.fetch(Path(target))
+        outcome = retention.fetch(Path(target), script)
     except KeyboardInterrupt:
         note("prune", None, "interrupted", None, interrupted_line)
         return stop("prune", None, interrupted_line)
@@ -378,7 +381,7 @@ def run_phase(target, unattended: dict, policy_digest: str, emit=None, *, observ
     if not still:
         return policy_changed(None)
     try:
-        _engine(root, plan, PRUNE, plan.ids, result.calls)
+        _engine(root, plan, PRUNE, plan.ids, result.calls, script)
     except _Halt as halt:
         note("prune", None, halt.result, halt.engine_code, halt.text)
         return stop("prune", None, halt.text, halt.engine_code, halt.next_step)
@@ -396,7 +399,7 @@ def run_phase(target, unattended: dict, policy_digest: str, emit=None, *, observ
             return policy_changed(item_id)
         result.apply_attempted = True
         try:
-            _engine(root, plan, APPLY, (item_id,), result.calls, item_id)
+            _engine(root, plan, APPLY, (item_id,), result.calls, script, item_id)
         except _Halt as halt:
             note("prune", item_id, "failed", halt.engine_code, halt.text)
             return stop("prune", item_id, f"{item_id}: {halt.text}", halt.engine_code,

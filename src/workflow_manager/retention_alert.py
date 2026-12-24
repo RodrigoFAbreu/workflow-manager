@@ -2,18 +2,19 @@
 
 For a policy that is adopted with mode `notify` or `both`, the thresholds it sets
 are evaluated against the retention report the Manager already measures
-(`retention.fetch`) and a `retention alert:` block is printed when one is
+(`checked_fetch`) and a `retention alert:` block is printed when one is
 reached. Nothing is sent, nothing is cleaned, and no exit code changes: the
 steps the block names are for the owner to run.
 
 `evaluate` is pure. `alert_lines` is the one gate: it reads the policy first
 (locally) and starts nothing, and never asks about the script, unless the
-policy is alerting. It never starts the script when the script is not the
-release's, and one boundary turns any exception into a `not evaluated` line.
+policy is alerting. The script that runs is the release's own copy, and only when the
+repository's is the same (`release_script`); one boundary turns any exception into a `not evaluated` line.
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shlex
@@ -148,17 +149,17 @@ def evaluate(state, report) -> list[Result]:
 # Is the installed script the release's?
 # ---------------------------------------------------------------------------
 
-def script_state(target: Path, release) -> str:
+def script_state(target: Path, release, script: Path = retention.SCRIPT) -> str:
     """`SCRIPT_OK` only when the release's manifest lists the script, the
     installation record lists it as managed and `install.drift` reports nothing
     for it. A release with no script and no such file in the tree is `SCRIPT_OK`
     too (`retention.fetch` then says there is no script); a file there is not."""
-    path = retention.SCRIPT.as_posix()
+    path = script.as_posix()
     target = Path(target)
     installation = Installation.read(target)
     in_manifest = any(a.target_path == path for a in release.installable(installation.profile))
     listed = path in installation.managed
-    present = os.path.lexists(target / retention.SCRIPT)
+    present = os.path.lexists(target / script)
     if not in_manifest and not listed and not present:
         return SCRIPT_OK
     if not (in_manifest and listed):
@@ -166,6 +167,78 @@ def script_state(target: Path, release) -> str:
     if any(d.path == path for d in install.drift(target, release)):
         return SCRIPT_MODIFIED
     return SCRIPT_OK
+
+
+def _refusal(flag: str, target: Path) -> tuple[str, str] | None:
+    """The `(cause, step)` of a script state that keeps the script from running."""
+    quoted = shlex.quote(str(target))
+    if flag == SCRIPT_NO_RELEASE:
+        return (CAUSE_NO_RELEASE, f"{retention.PROGRAM} --release-version X.Y.Z update {quoted} "
+                                  f"({retention.PROGRAM} releases lists them)")
+    if flag == SCRIPT_UNCHECKED:
+        return CAUSE_UNCHECKED, STEP_UNCHECKED
+    if flag != SCRIPT_OK:
+        return CAUSE_MODIFIED, f"{retention.PROGRAM} update {quoted} --force"
+    return None
+
+
+class ScriptRefused(Exception):
+    """No script may run for this repository: the cause and the one step to take."""
+
+    def __init__(self, cause: str, step: str):
+        super().__init__(cause)
+        self.cause, self.step = cause, step
+
+
+@contextlib.contextmanager
+def release_script(target: Path, installed, release_of):
+    """The installed release's own copy of the retention script, for as long as the
+    block runs, or `ScriptRefused`. It is given only when the repository's files
+    are that release's (`retention.EXECUTED`).
+
+    The script puts its own folder first on Python's search path, so whatever
+    lies in the repository's `scripts/` could run in its place: no file of the
+    repository is ever started. `release_of` is a zero-argument callable that gives
+    the installed release as a context manager; the block must hold every run of the
+    script, because the copy is gone afterwards."""
+    with contextlib.ExitStack() as held:
+        try:
+            script = _checked_copy(Path(target), installed, release_of, held)
+        except ScriptRefused:
+            raise
+        except Exception:  # noqa: BLE001 - what cannot be checked does not run
+            raise ScriptRefused(*_refusal(SCRIPT_UNCHECKED, target)) from None
+        yield script
+
+
+def _checked_copy(target: Path, installed, release_of, held) -> Path:
+    if not os.path.lexists(target / retention.SCRIPT):
+        note = retention.no_script_note(target)
+        raise ScriptRefused(note.cause, note.step)
+    for path in (retention.SCRIPT.parent, *retention.EXECUTED):
+        if (target / path).is_symlink():
+            raise ScriptRefused(f"{path.as_posix()} is a link, not the release's own",
+                                "put the release's file or folder in its place, then run the "
+                                "command again")
+    if installed is None:
+        raise ScriptRefused(*_refusal(SCRIPT_NO_RELEASE, target))
+    release = held.enter_context(release_of())
+    for path in retention.EXECUTED:
+        if script_state(target, release, path) != SCRIPT_OK:
+            cause, step = _refusal(SCRIPT_MODIFIED, target)
+            raise ScriptRefused(cause.replace(retention.SCRIPT.as_posix(), path.as_posix()), step)
+    location = next(a.location for a in release.artifacts
+                    if a.target_path == retention.SCRIPT.as_posix())
+    return (release.root / location).resolve()
+
+
+def checked_fetch(target: Path, open_script) -> retention.Outcome:
+    """The report, from the script `open_script()` gives (`release_script`)."""
+    try:
+        with open_script() as script:
+            return retention.fetch(target, script)
+    except ScriptRefused as refused:
+        return retention.Outcome(refusal=retention.NotAvailable(refused.cause, refused.step))
 
 
 # ---------------------------------------------------------------------------
@@ -277,29 +350,21 @@ class Assessment:
     report: dict | None = None
 
 
-def assess(target: Path, script_state, outcome=None) -> Assessment:
+def assess(target: Path, script_state, outcome) -> Assessment:
     """The one assessment the text and the JSON alert both render: the policy
     gate (read locally; nothing is started unless `alerting`), the script check,
     the fetch, `evaluate`, and one exception boundary. `script_state` is a
     zero-argument callable, called only for an alerting policy. `outcome` is a
-    report the caller already fetched."""
+    report the caller already fetched, or a callable that fetches it."""
     state = retention_policy.load(target)
     if not alerting(state):
         return Assessment(state)
     try:
-        flag = script_state()
-        if flag == SCRIPT_NO_RELEASE:
-            return Assessment(state, (
-                CAUSE_NO_RELEASE,
-                f"{retention.PROGRAM} --release-version X.Y.Z update {shlex.quote(str(target))} "
-                f"({retention.PROGRAM} releases lists them)"))
-        if flag == SCRIPT_UNCHECKED:
-            return Assessment(state, (CAUSE_UNCHECKED, STEP_UNCHECKED))
-        if flag != SCRIPT_OK:
-            return Assessment(state, (
-                CAUSE_MODIFIED, f"{retention.PROGRAM} update {shlex.quote(str(target))} --force"))
-        if outcome is None:
-            outcome = retention.fetch(target)
+        refusal = _refusal(script_state(), target)
+        if refusal is not None:
+            return Assessment(state, refusal)
+        if callable(outcome):
+            outcome = outcome()
         if outcome.report is None:
             return Assessment(state, (outcome.refusal.cause, outcome.refusal.step))
         return Assessment(state, None, tuple(evaluate(state, outcome.report)), outcome.report)
@@ -307,7 +372,7 @@ def assess(target: Path, script_state, outcome=None) -> Assessment:
         return Assessment(state, (type(exc).__name__, retention.STEP_RUN_DIRECTLY))
 
 
-def alert_lines(target: Path, version, script_state, outcome=None) -> list[str]:
+def alert_lines(target: Path, version, script_state, outcome) -> list[str]:
     """The alert's lines (none unless the policy is adopted with mode `notify` or
     `both`, and then none when every threshold is within)."""
     found = assess(target, script_state, outcome)

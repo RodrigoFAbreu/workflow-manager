@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from unittest import mock
 
+import retention_unchecked
 import support
 from support import NEWEST_RELEASE, REPO_ROOT
 
@@ -282,6 +283,7 @@ class Base(rs.Scratch):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.dict(os.environ, self.env(**env), clear=True), \
                 mock.patch.object(cli, "_installed_script_state", return_value=seam), \
+                retention_unchecked.patched(), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
                 code = cli.main(["--release-version", support.PINNED_NEWEST, command,
@@ -893,6 +895,7 @@ class TestAgePreview(Base):
         env = self.env(STUB_REPORT=str(self.put_report(report)))
         with mock.patch.dict(os.environ, env, clear=True), \
                 mock.patch.object(cli, "_installed_script_state", return_value=ra.SCRIPT_OK), \
+                retention_unchecked.patched(), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
                 code = cli.main(["--release-version", support.PINNED_NEWEST, COMMAND,

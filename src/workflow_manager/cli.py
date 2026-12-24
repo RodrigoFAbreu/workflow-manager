@@ -35,6 +35,7 @@ outside it). `doctor` measures against the newest pinned release, or
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import re
 import shlex
@@ -48,6 +49,7 @@ from pathlib import Path
 from . import advice, retention, retention_alert, retention_alert_json, retention_cleanup
 from . import retention_policy, retention_run, retention_unattended
 from . import source as release_source
+from .child_env import child_env
 from .compatibility import (
     ContainmentError,
     MALFORMED_BLOCK,
@@ -135,7 +137,7 @@ def _git(root: Path, *args: str) -> str | None:
     is never an error, so every Git problem falls through to the next line."""
     try:
         proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True,
-                              timeout=_GIT_TIMEOUT_SECONDS)
+                              timeout=_GIT_TIMEOUT_SECONDS, env=child_env(root))
     except (OSError, subprocess.SubprocessError):
         return None
     if proc.returncode != 0:
@@ -653,7 +655,8 @@ def cmd_status(args) -> int:
     print(f"  source: {_describe_source(Installation.read(args.target).source)}")
     _print_in_flight(args)
     if args.retention:
-        _print_lines(_retention_lines(args.target, installed))
+        _print_lines(_retention_lines(
+            args.target, installed, _retention_outcome(args, installed, destinations)))
     context = _context(args, with_data=bool(result.problems))
     step = advice.problem_step(context, result.problems)
     doctor = advice.doctor_step(context)
@@ -871,6 +874,31 @@ def _installed_script_state(args, installed, destinations) -> str:
         return retention_alert.SCRIPT_UNCHECKED
 
 
+def _installed_release(args, installed, destinations):
+    """The installed release as a verified private snapshot. `--release-dir` counts
+    when it holds that release: an unpublished one has no other source."""
+    if not isinstance(installed, str):
+        raise not_a_version(installed, origin="record")
+    if getattr(args, "release_dir", None) is not None:
+        try:
+            return local_release(args.release_dir, installed, _pins(), destinations.snapshot_parent)
+        except RELEASE_ERRORS:
+            pass            # another release's directory
+    return _cache(args, _pins()).resolve(
+        installed, snapshot_parent=destinations.snapshot_parent, read_only=True)
+
+
+def _release_script(args, installed, release_of):
+    """The one way every command gets the retention script (`release_script`)."""
+    return retention_alert.release_script(args.target, installed, release_of)
+
+
+def _retention_outcome(args, installed, destinations) -> retention.Outcome:
+    """The retention report of the installed release's own script."""
+    return retention_alert.checked_fetch(args.target, lambda: _release_script(
+        args, installed, lambda: _installed_release(args, installed, destinations)))
+
+
 _JSON_REFUSED_OPTIONS = (("release_version", "--release-version"),
                          ("release_dir", "--release-dir"),
                          ("manager_root", "--manager-root"))
@@ -904,7 +932,8 @@ def _doctor_json(args) -> int:
     except RELEASE_ERRORS as error:
         return _refuse_release_resolution(args, error)
     print(retention_alert_json.render(retention_alert_json.document(
-        args.target, installed, lambda: _installed_script_state(args, installed, destinations))),
+        args.target, installed, lambda: _installed_script_state(args, installed, destinations),
+        lambda: _retention_outcome(args, installed, destinations))),
         end="")
     return 0
 
@@ -933,12 +962,13 @@ def cmd_doctor(args) -> int:
         installed_resolved = _installed_resolves(args, installed, destinations)
         report = _compatibility_report(args, plan, refusal, release, installed_resolved)
     print(render_report(report), end="")
-    outcome = retention.fetch(args.target) if args.retention else None
+    outcome = _retention_outcome(args, installed, destinations) if args.retention else None
     if args.retention:
         _print_lines(_retention_lines(args.target, installed, outcome))
     _print_lines(retention_alert.alert_lines(
         args.target, installed,
-        lambda: _installed_script_state(args, installed, destinations), outcome))
+        lambda: _installed_script_state(args, installed, destinations),
+        outcome or (lambda: _retention_outcome(args, installed, destinations))))
     return report.doctor_exit_code
 
 
@@ -963,10 +993,12 @@ def cmd_verify(args) -> int:
     with release:
         problems = verify(args.target, release)
         _note_release_needs(release)
-        # Inside the `with`: the script check reads the release's files.
+        # Inside the `with`: the script check reads the release's files, and its copy runs.
+        installed = Installation.read(args.target).workflow_version
         alert = retention_alert.alert_lines(
-            args.target, Installation.read(args.target).workflow_version,
-            lambda: retention_alert.script_state(args.target, release))
+            args.target, installed, lambda: retention_alert.script_state(args.target, release),
+            lambda: retention_alert.checked_fetch(args.target, lambda: _release_script(
+                args, installed, lambda: contextlib.nullcontext(release))))
     if not problems:
         print(f"{args.target}: installation matches workflow {release.version}")
         _print_lines(alert)
@@ -1042,12 +1074,26 @@ def cmd_retention_cleanup(args) -> int:
     def script_state():
         return _installed_script_state(args, installed, _readonly_destinations(args, installed))
 
-    if args.unattended:
-        return retention_unattended.run_command(
-            args, lambda **kw: retention_cleanup.preflight(
-                args.target, installed, script_state, record_refusal, **kw))
+    # Holds the release's copy of the script from the report to the last step's end.
+    with contextlib.ExitStack() as held:
+        def open_script():
+            return held.enter_context(_release_script(
+                args, installed, lambda: _installed_release(
+                    args, installed, _readonly_destinations(args, installed))))
+
+        def preflight(**kw):
+            return retention_cleanup.preflight(
+                args.target, installed, script_state, open_script, record_refusal, **kw)
+
+        if args.unattended:
+            return retention_unattended.run_command(args, preflight)
+        return _confirmed_cleanup(args, preflight)
+
+
+def _confirmed_cleanup(args, preflight) -> int:
+    """The preview, or the run that `--confirm` holds the sentence of."""
     try:
-        cleared = retention_cleanup.preflight(args.target, installed, script_state, record_refusal)
+        cleared = preflight()
     except retention_cleanup.Refusal as refusal:
         print(f"error: {refusal.cause}", file=sys.stderr)
         print(f"next: {refusal.step}", file=sys.stderr)
@@ -1064,7 +1110,7 @@ def cmd_retention_cleanup(args) -> int:
         print(f"next: run {retention.PROGRAM} retention-cleanup {shlex.quote(str(args.target))} "
               "to see the current plan and its sentence", file=sys.stderr)
         return 2
-    result = retention_run.run(args.target, plan)
+    result = retention_run.run(args.target, plan, script=cleared.script)
     if result.exit_code != 0:
         print(f"error: {result.error}", file=sys.stderr)
         print(f"next: {result.next_step}", file=sys.stderr)
@@ -1152,9 +1198,10 @@ _EXIT_CODES = (
 
 
 _RETENTION_HELP = ("also report the repository's finished work items and their archives, by "
-                   "running its installed scripts/workflow_retention.py report (read-only; one "
-                   "forge query per finished item, so it can take a minute); never changes an "
-                   "exit code")
+                   "running the installed release's scripts/workflow_retention.py report "
+                   "(read-only; one forge query per finished item, so it can take a minute); "
+                   "not available when the repository's copy is changed or a link, or cannot be "
+                   "checked against the release; never changes an exit code")
 
 
 def build_parser() -> argparse.ArgumentParser:

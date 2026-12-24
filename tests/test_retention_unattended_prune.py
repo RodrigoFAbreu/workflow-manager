@@ -14,11 +14,14 @@ import contextlib
 import dataclasses
 import json
 import os
+import shutil
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import retention_unchecked
 import support
 from support import REPO_ROOT
 from test_operator_ux import help_of
@@ -26,7 +29,8 @@ from test_operator_ux import help_of
 import test_retention_cleanup as tc
 import test_retention_status as rs
 import test_retention_unattended_run as tur
-from workflow_manager import retention_cleanup as rc, retention_policy as rp, retention_prune as rpr, retention_run as rr
+from workflow_manager import cli, retention_alert as ra, retention_cleanup as rc
+from workflow_manager import retention_policy as rp, retention_prune as rpr, retention_run as rr
 
 TTL, CAP = 30, 3
 
@@ -360,6 +364,7 @@ class Phase(tur.Scratch):
         with mock.patch.dict(os.environ, environ, clear=True), \
                 mock.patch.object(rp, "load", loader):
             return rpr.run_phase(self.repo, dict(UNATT), self.state.digest, self.said.append,
+                                 script=retention_unchecked.own(self.repo),
                                  observer=observer or self.observer, audit_where="/audit")
 
     def verbs(self):
@@ -526,10 +531,10 @@ class TestFreshReport(Phase):
         self.lines.clear()
         real = rpr.retention.launch_script
 
-        def launch(root, *args, timeout):
+        def launch(root, *args, timeout, **kw):
             if args[0] != "report":
                 raise KeyboardInterrupt
-            return real(root, *args, timeout=timeout)
+            return real(root, *args, timeout=timeout, **kw)
         with mock.patch.object(rpr.retention, "launch_script", launch):
             result = self.go()
         self.assert_stopped(result, "prune", None, ("prune", "interrupted", None))
@@ -641,11 +646,11 @@ class TestApplyFailures(Phase):
         real = rpr.retention.launch_script
         seen = {"n": 0}
 
-        def launch(root, *args, timeout):
+        def launch(root, *args, timeout, **kw):
             seen["n"] += args[0] != "report"
             if seen["n"] == 2:          # the dry run is the first engine call
                 raise KeyboardInterrupt
-            return real(root, *args, timeout=timeout)
+            return real(root, *args, timeout=timeout, **kw)
         with mock.patch.object(rpr.retention, "launch_script", launch):
             result = self.go()
         self.assert_stopped(result, "prune", "a-oldest", ("prune", "interrupted", "a-oldest"))
@@ -763,11 +768,11 @@ class TestEngineFaithful(Phase):
         seen = {"n": 0}
         real = rpr.retention.launch_script
 
-        def launch(root, *args, timeout):
+        def launch(root, *args, timeout, **kw):
             seen["n"] += args[0] != "report"
             if seen["n"] == 3:          # the second apply: b-mid is touched before its own
                 self.age("b-mid", 5)
-            return real(root, *args, timeout=timeout)
+            return real(root, *args, timeout=timeout, **kw)
         with mock.patch.object(rpr.retention, "launch_script", launch):
             result = self.go()
         self.assert_stopped(result, "prune", "b-mid", ("prune", "failed", "b-mid"))
@@ -1000,9 +1005,9 @@ class TestPruneStops(Command):
     def test_an_unreadable_report_in_the_phase_stops_it_with_nothing_to_clean(self):
         real, seen = tur.retention.fetch, {"n": 0}
 
-        def fetch(target):
+        def fetch(target, script):
             seen["n"] += 1
-            return real(target) if seen["n"] == 1 else real(target.parent / "absent")
+            return real(target if seen["n"] == 1 else target.parent / "absent", script)
         out = self.go_u(rep=tc.many(5, mib=2),
                         patches=[mock.patch.object(tur.retention, "fetch", fetch)])
         self.assertEqual(out.code, 2, out.out)
@@ -1036,6 +1041,90 @@ class TestPruneStops(Command):
         self.assertEqual(out.code, 1, out.out)
         self.assertIn("the apply had succeeded", out.err)
         self.assertEqual(self.keys(), CLEANED + PRUNED[:3])
+
+
+class TestTheCopyOutlivesATimedOutScript(Command):
+    """The release's copy of the script stays until the script, stopped at its time
+    limit, has ended: a script that is still ending may read its own files."""
+
+    HANGING = """
+import os, signal, sys, time
+argv = sys.argv[1:]
+key = argv[0] + (" --apply" if "--apply" in argv else "")
+key += "" if argv[0] == "report" else ":" + argv[1]
+def ending(*_):
+    time.sleep(0.5)
+    with open(os.environ["STUB_ENDED"], "w") as handle:
+        handle.write("%d %s" % (os.getpid(), os.path.isfile(__file__)))
+    sys.exit(0)
+if key == os.environ["STUB_HANG"]:
+    signal.signal(signal.SIGTERM, ending)
+    while True:
+        time.sleep(1)
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.ended = self.outside / "ended"
+        self.closed = []
+
+    @contextlib.contextmanager
+    def release(self, *_):
+        """A stand-in for the release's private copy, with a script that can hang."""
+        root = self.outside / "copy"
+        script = root / rs.SCRIPT
+        script.parent.mkdir(parents=True)
+        script.write_text(self.HANGING + COMBINED_STUB)
+        listed = types.SimpleNamespace(target_path=str(rs.SCRIPT), location=str(rs.SCRIPT))
+        try:
+            yield types.SimpleNamespace(root=root, artifacts=[listed])
+        finally:
+            pid, had_its_file = self.ended.read_text().split() if self.ended.exists() else (0, "")
+            self.closed.append((had_its_file, rs.alive(int(pid))))
+            shutil.rmtree(root)
+
+    def patches(self):
+        return (mock.patch.object(cli, "_release_script", self.RELEASE_SCRIPT),
+                mock.patch.object(cli, "_installed_release", self.release),
+                mock.patch.object(ra, "script_state", return_value=ra.SCRIPT_OK),
+                mock.patch.object(ra.retention, "TIMEOUT_SECONDS", 1),
+                mock.patch.object(rr, "CALL_TIMEOUT_SECONDS", 1),
+                mock.patch.object(rpr, "CALL_TIMEOUT_SECONDS", 1))
+
+    RELEASE_SCRIPT = staticmethod(cli._release_script)
+
+    def assert_the_copy_was_there_to_the_end(self):
+        self.assertEqual(self.closed, [("True", False)])
+        self.assertFalse((self.outside / "copy").exists())
+        self.closed.clear()
+        self.ended.unlink()
+
+    def test_every_call_of_the_unattended_run(self):
+        for key, code in (("report", 2), ("archive --apply:item-00", 1), ("remove:item-00", 1),
+                          ("remove --apply:item-00", 1), ("prune:old-a", 1),
+                          ("prune --apply:old-a", 1)):
+            with self.subTest(key=key):
+                out = self.go_u(patches=self.patches(), STUB_HANG=key, STUB_ENDED=str(self.ended))
+                self.assertEqual(out.code, code, out.out + out.err)
+                self.assertIn("did not finish within 1 seconds", out.out + out.err)
+                self.assert_the_copy_was_there_to_the_end()
+
+    def test_the_confirmed_run(self):
+        out = self.go(confirm=rc.sentence(self.digest()), rep=self.rep, patches=self.patches(),
+                      STUB_HANG="archive --apply:item-00", STUB_ENDED=str(self.ended))
+        self.assertEqual(out.code, 1, out.out + out.err)
+        self.assert_the_copy_was_there_to_the_end()
+
+    def test_the_report_of_status_and_doctor(self):
+        args = cli.build_parser().parse_args(["status", "--retention", str(self.repo)])
+        environ = self.env(STUB_REPORT="", STUB_HANG="report", STUB_ENDED=str(self.ended))
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.dict(os.environ, environ, clear=True))
+            for patch in self.patches():
+                stack.enter_context(patch)
+            outcome = cli._retention_outcome(args, self.VERSION, None)
+        self.assertIn("did not finish within 1 seconds", outcome.refusal.cause)
+        self.assert_the_copy_was_there_to_the_end()
 
 
 class TestPruneJson(Command):

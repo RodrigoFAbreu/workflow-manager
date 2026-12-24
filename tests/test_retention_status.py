@@ -3,18 +3,22 @@
 
 Hermetic: a stub `scripts/workflow_retention.py` in a scratch managed
 repository prints a report built from one fixture captured from the real
-script (`fixtures/retention_report.json`), or exits as told. The two
+script (`fixtures/retention_report.json`), or exits as told. The stub runs
+through `retention_unchecked`; `TestOnlyTheReleasesCopyRuns` uses the program
+as it is. The two
 real-script cases at the end run the installed script's own copy and skip when
 it is absent. No test writes into this repository.
 """
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,9 +31,11 @@ import support
 from support import PINNED_NEWEST, REPO_ROOT, pinned_env
 
 import retention_recipe as recipe
+import retention_unchecked
 import test_operator_ux as ux
-from test_operator_ux import run, run_in, tree_hash
-from workflow_manager import retention
+from frozen_runs import build_bootstrapped_repo
+from test_operator_ux import run, tree_hash
+from workflow_manager import cli, retention, retention_alert, retention_policy
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "retention_report.json"
 SCRIPT = "scripts/workflow_retention.py"
@@ -82,7 +88,8 @@ sys.path.insert(0, os.environ["PYTHONPATH"])
 from workflow_manager import retention
 retention.TIMEOUT_SECONDS = 1
 started = time.monotonic()
-outcome = retention.fetch(Path(sys.argv[1]))
+target = Path(sys.argv[1])
+outcome = retention.fetch(target, target / retention.SCRIPT)
 elapsed = time.monotonic() - started
 pid = int(Path(sys.argv[2]).read_text())
 def alive():
@@ -172,9 +179,9 @@ class Scratch(ux.TargetCase):
         if retention_flag:
             args.append("--retention")
         args.append(str(target or repo or self.repo))
-        if cwd is not None:
-            return run_in(cwd, *args, env=self.env(**env))
-        return run(*args, env=self.env(**env))
+        return subprocess.run([sys.executable, "-B", retention_unchecked.__file__, *args],
+                              cwd=str(cwd or REPO_ROOT), capture_output=True, text=True,
+                              env=self.env(**env))
 
     def both(self, command, **env):
         """`(baseline, with)`: the same command without and with the option;
@@ -293,7 +300,7 @@ class TestRendering(Scratch):
                 self.assertIn("retention (", got.stdout)
                 call = json.loads(self.marker.read_text().splitlines()[0])
                 resolved = str(nested.resolve())
-                self.assertEqual(call["cwd"], resolved)
+                self.assertEqual(call["cwd"], str(nested.resolve() / "scripts"))   # its own folder
                 self.assertEqual(call["argv"][0], str(nested.resolve() / SCRIPT))
                 self.assertEqual(call["argv"][1:], ["report", "--json", "--repo-root", resolved])
 
@@ -634,7 +641,7 @@ class TestNotAvailable(Scratch):
     def test_the_interpreter_cannot_start(self):
         self.install_stub()
         with mock.patch.object(retention.sys, "executable", str(self.outside / "no-such-python")):
-            outcome = retention.fetch(self.repo)
+            outcome = retention_unchecked.fetch(self.repo)
         self.assertIn("cannot start", outcome.refusal.cause)
         self.assertEqual(outcome.refusal.step, retention.STEP_REINSTALL)
         self.assertEqual(retention.render_note(outcome.refusal)[1], "  next: " + retention.STEP_REINSTALL)
@@ -646,7 +653,7 @@ class TestNotAvailable(Scratch):
         with mock.patch.dict(os.environ, env), \
                 mock.patch.object(retention, "TIMEOUT_SECONDS", 1):
             started = time.monotonic()
-            outcome = retention.fetch(self.repo)
+            outcome = retention_unchecked.fetch(self.repo)
         self.assertLess(time.monotonic() - started, 30)
         self.assertEqual(outcome.refusal.step, retention.STEP_RUN_DIRECTLY)
         self.assertIn("did not finish within", outcome.refusal.cause)
@@ -680,6 +687,204 @@ class TestNotAvailable(Scratch):
         self.assertEqual(retention.TIMEOUT_SECONDS, 300)
         self.assertIn("within 300 seconds", "the report did not finish within "
                       f"{retention.TIMEOUT_SECONDS} seconds")
+
+
+class TestOnlyTheReleasesCopyRuns(unittest.TestCase):
+    """Every command starts the installed release's copy of the script, never a file
+    of the repository, and only when the repository's files are the release's."""
+
+    COMMANDS = (["status", "--retention"], ["doctor", "--retention"],
+                ["doctor", "--retention", "--json"])
+    FORGE = "scripts/workflow_forge.py"
+    REPORTED = "retention (read-only; the Workflow script found no finished work item)"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.release = support.release(support.NEWEST_RELEASE)
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.pristine = build_bootstrapped_repo(cls.release, Path(tmp.name) / "pristine")
+
+    def setUp(self):
+        self.repo = Path(self.enterContext(tempfile.TemporaryDirectory())) / "r"
+        shutil.copytree(self.pristine, self.repo, symlinks=True)
+        ux.git(self.repo, "remote", "add", "origin", "https://github.com/example/example.git")
+        out = tempfile.TemporaryDirectory()
+        self.addCleanup(out.cleanup)
+        self.outside = Path(out.name)
+        self.marker = self.outside / "marker"
+        policy = self.repo / ".workflow-manager" / retention_policy.POLICY_FILE
+        policy.write_text(json.dumps({"schema_version": 1, "mode": "notify",
+                                      "thresholds": {"finished_items": 1}}))
+        state = retention_policy.load(self.repo)
+        retention_policy.apply(self.repo, state, retention_policy.sentence(state.digest))
+
+    def plant(self, rel, *, keep=True):
+        """Make `rel` leave the marker when it runs, or is imported."""
+        path = self.repo / rel
+        text = path.read_text() if keep else ""
+        line = f"open({str(self.marker)!r}, 'w').close()\n"
+        future = "from __future__ import annotations\n"
+        path.write_text(text.replace(future, future + line, 1) if future in text else line)
+
+    def invoke(self, argv, *options, **env):
+        got = run(*options, *argv, str(self.repo), env=support.cli_env(**env))
+        self.assertNotIn("Traceback", got.stdout + got.stderr)
+        self.assertFalse(self.marker.exists(), "a file of the repository ran")
+        return got
+
+    def refused(self, cause, step, *options, **env):
+        for argv in self.COMMANDS:
+            if options and "--json" in argv:
+                continue
+            with self.subTest(argv=argv):
+                got = self.invoke(argv, *options, **env)
+                if "--json" in argv:
+                    self.assertEqual(got.returncode, 0, got.stderr)
+                    doc = json.loads(got.stdout)
+                    self.assertEqual(doc["evaluation"], "not_evaluated")
+                    self.assertIn(cause, doc["not_evaluated"]["cause"])
+                    self.assertIn(step, doc["not_evaluated"]["next"])
+                    continue
+                lines = got.stdout.splitlines()
+                at = next(i for i, l in enumerate(lines)
+                          if l.startswith("retention: not available: "))
+                self.assertIn(cause, lines[at])
+                self.assertIn(step, lines[at + 1])
+
+    def committed(self, mode="both", **more):
+        """The policy adopted with `mode`, and everything in the tree committed."""
+        policy = {"schema_version": 1, "mode": mode, "thresholds": {"finished_items": 1}, **more}
+        (self.repo / ".workflow-manager" / retention_policy.POLICY_FILE).write_text(
+            json.dumps(policy))
+        state = retention_policy.load(self.repo)
+        sentence = (retention_policy.unattended_sentence if "unattended" in policy
+                    else retention_policy.sentence)
+        retention_policy.apply(self.repo, state, sentence(state.digest))
+        ux.git(self.repo, "add", "-A")
+        ux.git(self.repo, "commit", "-q", "-m", "policy")
+
+    UNATTENDED = {"cleanup": True, "prune": True, "keep_recent": 3, "ttl_days": 14,
+                  "prune_max_per_run": 1}
+
+    def test_the_alert_of_verify_and_doctor(self):
+        for argv in (["verify"], ["doctor"]):
+            self.assertNotIn("retention alert:", self.invoke(argv).stdout)
+        self.plant("scripts/argparse.py", keep=False)
+        for argv in (["verify"], ["doctor"]):
+            self.assertNotIn("retention alert:", self.invoke(argv).stdout)
+        for rel in (SCRIPT, self.FORGE):
+            self.plant(rel)
+            for argv in (["verify"], ["doctor"]):
+                with self.subTest(argv=argv, rel=rel):
+                    self.assertIn(f"retention alert: not evaluated: the installed {rel} does not "
+                                  "match the release", self.invoke(argv).stdout)
+            ux.git(self.repo, "checkout", "--", rel)
+
+    def test_the_cleanup_and_the_unattended_run(self):
+        self.plant("scripts/argparse.py", keep=False)
+        env = {"XDG_STATE_HOME": str(self.outside / "state")}
+        for extra, more in (([], {}), (["--unattended"], {"unattended": self.UNATTENDED})):
+            self.committed(**more)
+            got = self.invoke(["retention-cleanup", *extra], **env)
+            self.assertEqual(got.returncode, 0, got.stderr)
+            for rel in (SCRIPT, self.FORGE):
+                with self.subTest(extra=extra, rel=rel):
+                    self.plant(rel)
+                    ux.git(self.repo, "commit", "-q", "-am", "changed")
+                    got = self.invoke(["retention-cleanup", *extra], **env)
+                    self.assertEqual(got.returncode, 2)
+                    self.assertIn(f"error: retention cleanup: the installed {rel} does not match "
+                                  "the release", got.stderr)
+                    self.assertIn("--force", got.stderr)
+                    ux.git(self.repo, "revert", "--no-edit", "HEAD")
+
+    def test_the_marker_is_left_when_a_planted_file_does_run(self):
+        for rel in (SCRIPT, self.FORGE):
+            with self.subTest(rel=rel):
+                self.plant(rel)
+                retention_unchecked.fetch(self.repo)
+                self.assertTrue(self.marker.exists())
+                self.marker.unlink()
+                ux.git(self.repo, "checkout", "--", rel)
+
+    def test_an_unchanged_script_still_reports(self):
+        before = tree_hash(self.repo)
+        for argv in self.COMMANDS[:2]:
+            self.assertIn(self.REPORTED, self.invoke(argv).stdout)
+        doc = json.loads(self.invoke(self.COMMANDS[2]).stdout)
+        self.assertEqual(doc["evaluation"], "evaluated")
+        self.assertEqual(tree_hash(self.repo), before)
+
+    def test_a_changed_script_is_refused(self):
+        self.plant(SCRIPT)
+        self.refused(f"the installed {SCRIPT} does not match the release", "--force")
+
+    def test_a_changed_module_of_the_script_is_refused(self):
+        self.plant(self.FORGE)
+        self.refused(f"the installed {self.FORGE} does not match the release", "--force")
+
+    def test_an_added_file_never_stands_in_for_a_module(self):
+        self.plant("scripts/argparse.py", keep=False)
+        (self.repo / "scripts/json").mkdir()
+        self.plant("scripts/json/__init__.py", keep=False)
+        for argv in self.COMMANDS[:2]:
+            self.assertIn(self.REPORTED, self.invoke(argv).stdout)
+        self.assertEqual(json.loads(self.invoke(self.COMMANDS[2]).stdout)["evaluation"],
+                         "evaluated")
+
+    def test_a_link_is_refused(self):
+        for rel in (SCRIPT, self.FORGE, "scripts"):
+            with self.subTest(rel=rel):
+                path, real = self.repo / rel, self.outside / "real"
+                path.rename(real)
+                path.symlink_to(real)
+                for argv in self.COMMANDS[:2]:
+                    self.assertIn(f"retention: not available: {rel} is a link",
+                                  self.invoke(argv).stdout)
+                path.unlink()
+                real.rename(path)
+
+    def test_no_release_to_check_against(self):
+        """Nothing cached and no network: `doctor` reports on another release."""
+        record = self.repo / ".workflow-manager/installation.json"
+        data = json.loads(record.read_text())
+        data["workflow_version"] = "2.22.0"
+        record.write_text(json.dumps(data))
+        got = self.invoke(["doctor", "--retention"], "--release-dir", str(self.release.root),
+                          WORKFLOW_MANAGER_RELEASE_CACHE=str(self.outside / "none"),
+                          WORKFLOW_MANAGER_RELEASE_SOURCE=str(self.outside / "nowhere"))
+        self.assertIn("retention: not available: the installed release cannot be checked",
+                      got.stdout)
+
+    def test_a_release_directory_serves_the_release_it_holds(self):
+        for argv in self.COMMANDS[:2]:
+            got = self.invoke(argv, "--release-dir", str(self.release.root),
+                              WORKFLOW_MANAGER_RELEASE_CACHE=str(self.outside / "none"),
+                              WORKFLOW_MANAGER_RELEASE_SOURCE=str(self.outside / "nowhere"))
+            self.assertIn(self.REPORTED, got.stdout)
+
+    def test_a_repository_with_no_script(self):
+        (self.repo / SCRIPT).unlink()
+        for argv in self.COMMANDS[:2]:
+            self.assertIn(f"retention: not available: the repository has no {SCRIPT}",
+                          self.invoke(argv).stdout)
+
+    def test_the_copy_is_open_while_the_script_runs_and_gone_afterwards(self):
+        seen = []
+
+        def fetch(target, script):
+            seen.append(script)
+            self.assertTrue(script.is_file() and script.with_name("workflow_forge.py").is_file())
+            self.assertFalse(script.is_relative_to(self.repo.resolve()))
+            raise KeyboardInterrupt
+
+        args = cli.build_parser().parse_args(["status", "--retention", str(self.repo)])
+        installed = support.NEWEST_RELEASE
+        with mock.patch.dict(os.environ, support.cli_env(), clear=True), \
+                mock.patch.object(retention, "fetch", fetch), self.assertRaises(KeyboardInterrupt):
+            cli._retention_outcome(args, installed, cli._readonly_destinations(args, installed))
+        self.assertFalse(seen[0].exists())
 
 
 class TestMalformedReports(Scratch):
@@ -1271,14 +1476,24 @@ class TestDocs(unittest.TestCase):
                     mock.patch.object(retention, "_stop_group"):
                 if "popen" in patch:
                     with mock.patch.object(retention.subprocess, "Popen", **patch["popen"]):
-                        return retention.fetch(target)
+                        return retention_unchecked.fetch(target)
                 with mock.patch.object(retention, "_run", return_value=patch["run"]):
-                    return retention.fetch(target)
+                    return retention_unchecked.fetch(target)
 
         def cause(**patch):
             outcome = fetch(**patch)
             self.assertIsNone(outcome.report)
             return outcome.refusal
+
+        def refused(*, link=False, installed="2.29.23", release_of=None):
+            state = mock.Mock(return_value=retention_alert.SCRIPT_MODIFIED)
+            with mock.patch.object(os.path, "lexists", return_value=True), \
+                    mock.patch.object(Path, "is_symlink", return_value=link), \
+                    mock.patch.object(retention_alert, "script_state", state), \
+                    self.assertRaises(retention_alert.ScriptRefused) as raised, \
+                    retention_alert.release_script(target, installed, release_of):
+                pass
+            return retention.NotAvailable(raised.exception.cause, raised.exception.step)
 
         failed = {"not_finished": [{"work_item_id": "w", "reason": "query_failed:VAR"}],
                   "finished": [], "kept_recent": [], "complete": True}
@@ -1296,6 +1511,10 @@ class TestDocs(unittest.TestCase):
              ["'VAR'"]),
             (cause(run=(0, ok, b"")), ["complete is missing"]),
             (retention._query_failed_note(failed), ["VAR", "1"]),
+            (refused(link=True), ["scripts"]),
+            (refused(installed=None), []),
+            (refused(release_of=mock.Mock(side_effect=OSError("x"))), []),
+            (refused(release_of=contextlib.nullcontext), [SCRIPT]),
         ]
 
     @staticmethod
@@ -1318,17 +1537,17 @@ class TestDocs(unittest.TestCase):
         stderr = b"error: repository_unknown: no origin\nnext step: add an origin"
         with mock.patch.object(retention, "_script_is_regular", return_value=True), \
                 mock.patch.object(retention, "_run", return_value=(2, b"", stderr)):
-            refusal = retention.fetch(Path("/t")).refusal
+            refusal = retention_unchecked.fetch(Path("/t")).refusal
         self.assertEqual((refusal.cause, refusal.step),
                          ("repository_unknown: no origin", "add an origin"))
         # an invalid JSON text and a non-object are one cause, from two sites
         with mock.patch.object(retention, "_script_is_regular", return_value=True), \
                 mock.patch.object(retention, "_run", return_value=(0, b"not json", b"")):
-            self.assertEqual(retention.fetch(Path("/t")).refusal.cause,
+            self.assertEqual(retention_unchecked.fetch(Path("/t")).refusal.cause,
                              built[7][0].cause)
         # two causes never collapse into one: the fixed text before the variable part differs
         leads = {self._pieces(note, sentinels)[0] for note, sentinels in built}
-        self.assertEqual(len(leads | {refusal.cause}), 13)
+        self.assertEqual(len(leads | {refusal.cause}), 17)
 
     def _causes_table(self):
         """The rows `[cause, step]` of the causes table, and no other text of the page."""
@@ -1359,7 +1578,7 @@ class TestDocs(unittest.TestCase):
 
     def test_every_cause_the_code_can_build_is_on_the_page(self):
         rows = self._causes_table()
-        self.assertEqual(len(rows), 14)
+        self.assertEqual(len(rows), 18)
         for note, sentinels in self._built_causes():
             for sentinel in sentinels:  # the variable part is in the cause it splits
                 self.assertIn(sentinel, note.cause)
@@ -1391,7 +1610,7 @@ class TestDocs(unittest.TestCase):
         for stderr in (b"", b" \n\t\n"):
             with mock.patch.object(retention, "_script_is_regular", return_value=True), \
                     mock.patch.object(retention, "_run", return_value=(77, b"", stderr)):
-                self.assertEqual(retention.fetch(Path("/t")).refusal.cause,
+                self.assertEqual(retention_unchecked.fetch(Path("/t")).refusal.cause,
                                  "the script exited with status 77 (no message)")
 
     def test_the_page_states_the_limits_and_the_zero_header_case(self):

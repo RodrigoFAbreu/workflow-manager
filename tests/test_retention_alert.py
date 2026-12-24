@@ -28,6 +28,7 @@ from unittest import mock
 import support
 from support import NEWEST_RELEASE, REPO_ROOT, TESTED_VERSIONS, pinned_env
 
+import retention_unchecked
 import test_retention_status as rs
 from frozen_runs import build_bootstrapped_repo
 from test_operator_ux import tree_hash
@@ -386,6 +387,9 @@ class Base(rs.Scratch):
         path.write_text(json.dumps(policy))
         rp.apply(self.repo, rp.usable_policy(self.repo), rp.sentence(rp.digest_of(policy)))
 
+    def fetched(self):
+        return retention_unchecked.fetch(self.repo)
+
     def call(self, command, rep=None, *, flag=False, seam=ra.SCRIPT_OK, extra=(), **env):
         """`cli.main` in-process with both seams patched: `(code, out, err, seam calls)`."""
         if rep is not None:
@@ -398,6 +402,7 @@ class Base(rs.Scratch):
         with mock.patch.dict(os.environ, self.env(**env), clear=True), \
                 mock.patch.object(ra, "script_state", return_value=seam) as verify_seam, \
                 mock.patch.object(cli, "_installed_script_state", return_value=seam) as doctor_seam, \
+                retention_unchecked.patched(), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
                 code = cli.main(args)
@@ -500,10 +505,10 @@ class TestGate(Base):
 
     def test_the_script_state_callable_is_not_called_for_a_non_alerting_policy(self):
         counter = mock.Mock(return_value=ra.SCRIPT_OK)
-        self.assertEqual(ra.alert_lines(self.repo, "2.22.0", counter), [])
+        self.assertEqual(ra.alert_lines(self.repo, "2.22.0", counter, self.fetched), [])
         counter.assert_not_called()
         self.adopt(dict(POLICY, mode="cleanup"))
-        self.assertEqual(ra.alert_lines(self.repo, "2.22.0", counter), [])
+        self.assertEqual(ra.alert_lines(self.repo, "2.22.0", counter, self.fetched), [])
         counter.assert_not_called()
 
 

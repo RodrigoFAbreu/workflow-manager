@@ -22,6 +22,7 @@ from unittest import mock
 
 import support  # noqa: F401  (puts the tests' own helpers on the path)
 
+import retention_unchecked
 import test_retention_alert as tra
 import test_retention_status as rs
 from test_operator_ux import tree_hash
@@ -86,6 +87,7 @@ class Base(tra.Base):
                        else {"return_value": seam})
         with mock.patch.dict(os.environ, self.env(**env), clear=True), \
                 mock.patch.object(cli, "_installed_script_state", **seam_kwargs), \
+                retention_unchecked.patched(), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
                 code = cli.main(args)
@@ -116,7 +118,7 @@ class Base(tra.Base):
         if rep is not None:
             env["STUB_REPORT"] = str(self.put_report(rep))
         with mock.patch.dict(os.environ, self.env(**env), clear=True):
-            return ra.alert_lines(self.repo, "2.22.0", lambda: seam)
+            return ra.alert_lines(self.repo, "2.22.0", lambda: seam, self.fetched)
 
 
 class TestGoldens(Base):
@@ -201,7 +203,7 @@ class TestGoldens(Base):
                                  ("not_evaluated", [], None))
 
     def test_J6_no_release_is_reached_through_document_only(self):
-        doc = raj.document(self.repo, None, lambda: ra.SCRIPT_NO_RELEASE)
+        doc = raj.document(self.repo, None, lambda: ra.SCRIPT_NO_RELEASE, self.fetched)
         self.check("J6-no-release", raj.render(doc))
 
     def test_J6_an_evaluation_that_raises(self):
@@ -232,7 +234,7 @@ class TestGoldens(Base):
         ran = self.run_json(reached_report())
         env = {"STUB_REPORT": str(self.put_report(reached_report()))}
         with mock.patch.dict(os.environ, self.env(**env), clear=True):
-            doc = raj.document(self.repo, "2.22.0", lambda: ra.SCRIPT_OK)
+            doc = raj.document(self.repo, "2.22.0", lambda: ra.SCRIPT_OK, self.fetched)
         self.assertEqual(raj.render(doc), ran.out)
 
 
@@ -492,7 +494,7 @@ class TestSharedAssessment(Base):
                 if doc is None:
                     with mock.patch.dict(os.environ, self.env(
                             STUB_REPORT=str(self.put_report(rep)), **env), clear=True):
-                        doc = raj.document(self.repo, "2.22.0", lambda: options["seam"])
+                        doc = raj.document(self.repo, "2.22.0", lambda: options["seam"], self.fetched)
                 self.assertEqual(doc["evaluation"], "not_evaluated")
                 self.assertEqual(lines, [
                     f"retention alert: not evaluated: {doc['not_evaluated']['cause']}",
@@ -502,15 +504,15 @@ class TestSharedAssessment(Base):
         with mock.patch.object(ra, "evaluate", side_effect=ValueError("x")):
             with mock.patch.dict(os.environ, self.env(
                     STUB_REPORT=str(self.put_report(reached_report()))), clear=True):
-                lines = ra.alert_lines(self.repo, "2.22.0", lambda: ra.SCRIPT_OK)
-                doc = raj.document(self.repo, "2.22.0", lambda: ra.SCRIPT_OK)
+                lines = ra.alert_lines(self.repo, "2.22.0", lambda: ra.SCRIPT_OK, self.fetched)
+                doc = raj.document(self.repo, "2.22.0", lambda: ra.SCRIPT_OK, self.fetched)
         self.assertEqual(lines, ["retention alert: not evaluated: ValueError",
                                  f"  next: {retention.STEP_RUN_DIRECTLY}"])
         self.assertEqual(doc["not_evaluated"], {"cause": "ValueError",
                                                 "next": retention.STEP_RUN_DIRECTLY})
         boom = RuntimeError("boom")
-        lines = ra.alert_lines(self.repo, "2.22.0", mock.Mock(side_effect=boom))
-        doc = raj.document(self.repo, "2.22.0", mock.Mock(side_effect=boom))
+        lines = ra.alert_lines(self.repo, "2.22.0", mock.Mock(side_effect=boom), self.fetched)
+        doc = raj.document(self.repo, "2.22.0", mock.Mock(side_effect=boom), self.fetched)
         self.assertEqual(lines[0], "retention alert: not evaluated: RuntimeError")
         self.assertEqual(doc["not_evaluated"]["cause"], "RuntimeError")
 
