@@ -1,7 +1,7 @@
 """The opt-in retention section of `status --retention` and `doctor --retention`.
 
 The section reports a managed repository's finished work items, their review
-folders and their archives by running the repository's own installed
+folders and their archives by running the installed release's
 `scripts/workflow_retention.py report --json` (read-only) in a subprocess and
 rendering its JSON. The Manager never imports the script and never runs any
 other command of it (`archive`, `remove`): the commands it prints are for the
@@ -22,8 +22,12 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
+from .child_env import child_env
+
 PROGRAM = "workflow-manager"
 SCRIPT = Path("scripts") / "workflow_retention.py"
+#: The release's files that running the script executes: it imports the second.
+EXECUTED = (SCRIPT, Path("scripts") / "workflow_forge.py")
 TIMEOUT_SECONDS = 300
 SCHEMA_VERSION = 1
 KIND = "retention-report"
@@ -145,16 +149,21 @@ class ScriptTimeout(Exception):
     """The script did not finish within its time; its group was ended and reaped."""
 
 
-def launch_script(root: Path, *args: str, timeout: float):
-    """Run the target's retention script once, `python3 -I -B SCRIPT ARGS`, in its own
+def launch_script(root: Path, *args: str, timeout: float, script: Path):
+    """Run `script`, a verified release's copy, once, `python3 -I -B SCRIPT ARGS`, in its own
     process group, and return `(returncode, stdout bytes, stderr bytes)`. On a
     timeout (`ScriptTimeout`) or any interruption the whole process group is ended
     and the leader reaped, so nothing the script started outlives the call. An
-    `OSError` from starting it propagates."""
-    argv = [sys.executable, "-I", "-B", str(root / SCRIPT), *args]
-    proc = subprocess.Popen(argv, cwd=str(root), stdin=subprocess.DEVNULL,
+    `OSError` from starting it propagates.
+
+    It starts in its own folder and with `child_env`'s `PATH`, so nothing in the target
+    is on a path that it, or the `git`, `gh` and `zstd` it starts, are searched on.
+    `retention_alert.release_script` gives the copy; there is no default, so that no
+    caller can start a file of the target by leaving it out."""
+    argv = [sys.executable, "-I", "-B", str(script), *args]
+    proc = subprocess.Popen(argv, cwd=str(script.parent), stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            start_new_session=True)
+                            env=child_env(root), start_new_session=True)
     try:
         out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -166,12 +175,12 @@ def launch_script(root: Path, *args: str, timeout: float):
     return proc.returncode, out, err
 
 
-def _run(root: Path):
+def _run(root: Path, script: Path):
     """`(returncode, stdout bytes, stderr bytes)` of `report --json`, or a
     `NotAvailable`."""
     try:
         return launch_script(root, "report", "--json", "--repo-root", str(root),
-                             timeout=TIMEOUT_SECONDS)
+                             timeout=TIMEOUT_SECONDS, script=script)
     except OSError as error:
         return NotAvailable(f"the Python running workflow-manager cannot start: {error}",
                             STEP_REINSTALL)
@@ -307,13 +316,14 @@ def _query_failed_note(report: dict) -> NotAvailable | None:
                         step)
 
 
-def fetch(target: Path) -> Outcome:
-    """Run the installed script once and return its validated report, or the
-    one reason there is none (the refusal order of `docs/retention.md`)."""
+def fetch(target: Path, script: Path) -> Outcome:
+    """Run `script` for the target once and return its validated report, or the
+    one reason there is none (the refusal order of `docs/retention.md`).
+    `script` is as for `launch_script`; a target that has none gets no report."""
     root = Path(target).resolve()
     if not _script_is_regular(root / SCRIPT):
         return Outcome(refusal=no_script_note(target))
-    result = _run(root)
+    result = _run(root, script)
     if isinstance(result, NotAvailable):
         return Outcome(refusal=result)
     code, out, err = result

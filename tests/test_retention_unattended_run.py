@@ -20,6 +20,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+import retention_unchecked
 from support import REPO_ROOT
 from unittest import mock
 
@@ -124,6 +125,7 @@ class Scratch(tc.Base):
         with mock.patch.dict(os.environ, env, clear=True), contextlib_git(git_raises):
             try:
                 return rc.preflight(self.repo, self.VERSION, lambda: ra.SCRIPT_OK,
+                                    lambda: retention_unchecked.own(self.repo),
                                     unattended=unattended)
             except rc.Refusal as refusal:
                 return refusal
@@ -745,6 +747,7 @@ class Cmd(trun.RunBase):
             stack.enter_context(_mock.patch.dict(os.environ, self.env(**env), clear=True))
             stack.enter_context(_mock.patch.object(cli, "_installed_script_state",
                                                    return_value=ra.SCRIPT_OK))
+            stack.enter_context(retention_unchecked.patched())
             for patch in patches:
                 stack.enter_context(patch)
             stack.enter_context(_contextlib.redirect_stdout(out))

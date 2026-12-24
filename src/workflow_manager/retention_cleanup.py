@@ -86,7 +86,7 @@ def _git(target: Path, *args: str,
     # overrides; it is dropped, for the discovery and the status alike. The pairs
     # go in through `GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, so a driver name with
     # an `=` in it (which `-c key=value` splits at the first one) is switched off too.
-    env = compatibility.git_env(config, drop_config_parameters=True)
+    env = compatibility.git_env(target, config, drop_config_parameters=True)
     return subprocess.run(
         compatibility.git_argv(target, *args),
         capture_output=True, timeout=GIT_TIMEOUT_SECONDS, check=False, env=env)
@@ -173,6 +173,7 @@ def _policy_refusal(state, target: Path) -> Refusal:
 class Cleared:
     state: retention_policy.PolicyState
     report: dict
+    script: Path      # the release's own copy, checked: the one every later step runs
 
 
 def unattended_refusal(state, target: Path) -> Refusal | None:
@@ -202,13 +203,15 @@ def unattended_refusal(state, target: Path) -> Refusal | None:
     return None
 
 
-def preflight(target: Path, version, script_state, record_refusal=None, *,
+def preflight(target: Path, version, script_state, open_script, record_refusal=None, *,
               unattended: bool = False) -> Cleared:
     """Check every precondition in order, the first refusal winning, and return the
     adopted policy and the complete report. Raises `Refusal`. Steps 1 (the
     repository is managed) is the caller's; steps 2 to 6 start no process but
     `git`; the retention script starts at step 7. With `unattended`, step 2b
-    (`unattended_refusal`) follows step 2, before anything starts a process."""
+    (`unattended_refusal`) follows step 2, before anything starts a process.
+    `open_script` gives the release's copy of the script, which the caller keeps
+    until the last step that runs it has ended, or raises `ScriptRefused`."""
     target = Path(target)
     quoted = shlex.quote(str(target))
     # 2. the policy is adopted, with a mode that allows cleanup
@@ -275,7 +278,11 @@ def preflight(target: Path, version, script_state, record_refusal=None, *,
         raise Refusal(f"retention cleanup: {retention_alert.CAUSE_MODIFIED}",
                       f"{retention.PROGRAM} update {quoted} --force")
     # 7. the report
-    outcome = retention.fetch(target)
+    try:
+        script = open_script()
+    except retention_alert.ScriptRefused as refused:
+        raise Refusal(f"retention cleanup: {refused.cause}", refused.step) from None
+    outcome = retention.fetch(target, script)
     if outcome.report is None:
         raise Refusal(outcome.refusal.cause, outcome.refusal.step)
     report = outcome.report
@@ -290,7 +297,7 @@ def preflight(target: Path, version, script_state, record_refusal=None, *,
         raise Refusal(f"retention cleanup: a removal was interrupted ({shown}{more})",
                       "finish it with the user-only `python3 -I scripts/workflow_retention.py "
                       "remove ID --apply` in the repository, then run the command again")
-    return Cleared(state, report)
+    return Cleared(state, report, script)
 
 
 # ---------------------------------------------------------------------------

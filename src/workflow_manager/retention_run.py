@@ -118,11 +118,12 @@ class _Stop(Exception):
         self.unsettled = unsettled    # the engine's undo warning was on stderr
 
 
-def _call(root: str, step: str, item_id: str, calls: list):
+def _call(root: str, step: str, item_id: str, calls: list, script: Path):
     calls.append((step, item_id))
     try:
         code, out, err = retention.launch_script(
-            Path(root), *argv_for(step, item_id, root), timeout=CALL_TIMEOUT_SECONDS)
+            Path(root), *argv_for(step, item_id, root), timeout=CALL_TIMEOUT_SECONDS,
+            script=script)
     except retention.ScriptTimeout:
         raise _Stop(f"stopped at {step}: the script did not finish within "
                     f"{CALL_TIMEOUT_SECONDS} seconds", known=step != REMOVE) from None
@@ -229,10 +230,11 @@ def policy_holds(target, policy_digest: str, *, unattended: bool = False, extra=
         return False
 
 
-def run(target: Path, plan, emit=None, *, unattended: bool = False, observer=None,
+def run(target: Path, plan, emit=None, *, script: Path, unattended: bool = False, observer=None,
         audit_where: str = "", closing: str | None = None) -> Result:
     """Run `plan` item by item. `emit(line)` prints a line as it happens (default:
     stdout, flushed), so a killed Manager leaves a record. Returns the `Result`.
+    `script` is the release's copy that the preflight cleared (`Cleared.script`).
 
     `unattended`: the per-item policy re-read also requires the adoption to still
     authorise an unattended cleanup (the policy's digest does not cover the adoption
@@ -262,16 +264,16 @@ def run(target: Path, plan, emit=None, *, unattended: bool = False, observer=Non
             done_steps = []
             if item.action != retention_cleanup.REMOVE_ONLY:
                 step = ARCHIVE
-                _call(root, ARCHIVE, item.work_item_id, result.calls)
+                _call(root, ARCHIVE, item.work_item_id, result.calls, script)
                 _observe(observer, ARCHIVE, item.work_item_id, audit_where)
                 done_steps.append(f"archived {_mib(item.bytes)} MiB")
             step = VERIFY
-            _call(root, VERIFY, item.work_item_id, result.calls)
+            _call(root, VERIFY, item.work_item_id, result.calls, script)
             _observe(observer, VERIFY, item.work_item_id, audit_where)
             done_steps.append("remove only, verified" if item.action == retention_cleanup.REMOVE_ONLY
                               else "verified")
             step = REMOVE
-            _call(root, REMOVE, item.work_item_id, result.calls)
+            _call(root, REMOVE, item.work_item_id, result.calls, script)
             _observe(observer, REMOVE, item.work_item_id, audit_where)
             done_steps.append("removed")
             emit(f"  {number}. {item.work_item_id}: {', '.join(done_steps)}")

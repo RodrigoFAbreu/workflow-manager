@@ -663,7 +663,7 @@ class TestGitEnv(unittest.TestCase):
     def test_the_defaults_keep_the_config_parameters_and_drop_the_selectors(self):
         extra = {"GIT_CONFIG_PARAMETERS": "'core.x=1'", "GIT_DIR": "/elsewhere"}
         with mock.patch.dict(os.environ, extra):
-            env = comp.git_env()
+            env = comp.git_env(Path("/a/b"))
         self.assertEqual(env["GIT_CONFIG_PARAMETERS"], "'core.x=1'")
         self.assertNotIn("GIT_DIR", env)
         for key, value in comp._GIT_ENVIRONMENT.items():
@@ -671,14 +671,14 @@ class TestGitEnv(unittest.TestCase):
 
     def test_drop_config_parameters_drops_only_that(self):
         with mock.patch.dict(os.environ, {"GIT_CONFIG_PARAMETERS": "'core.x=1'", "KEEP": "1"}):
-            env = comp.git_env(drop_config_parameters=True)
+            env = comp.git_env(Path("/a/b"), drop_config_parameters=True)
         self.assertNotIn("GIT_CONFIG_PARAMETERS", env)
         self.assertEqual(env["KEEP"], "1")
 
     def test_extra_pairs_follow_the_entries_the_environment_carries(self):
         with mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "a.b",
                                           "GIT_CONFIG_VALUE_0": "c"}):
-            env = comp.git_env((("filter.x=y.clean", ""), ("filter.x=y.required", "false")))
+            env = comp.git_env(Path("/a/b"), (("filter.x=y.clean", ""), ("filter.x=y.required", "false")))
         self.assertEqual(env["GIT_CONFIG_COUNT"], "3")
         self.assertEqual((env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"]), ("a.b", "c"))
         self.assertEqual((env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"]),
@@ -687,7 +687,7 @@ class TestGitEnv(unittest.TestCase):
 
     def test_a_bad_count_starts_at_zero(self):
         with mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "nope"}):
-            env = comp.git_env((("k", "v"),))
+            env = comp.git_env(Path("/a/b"), (("k", "v"),))
         self.assertEqual((env["GIT_CONFIG_COUNT"], env["GIT_CONFIG_KEY_0"]), ("1", "k"))
 
     def test_run_git_environment_is_unchanged(self):

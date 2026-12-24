@@ -156,7 +156,11 @@ class Installation:
         path = installation_path(target)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
-        tmp.write_bytes(self.serialize())
+        # A leftover, or a link that would lead the write somewhere else, goes
+        # first; "x" then opens a new file or fails.
+        tmp.unlink(missing_ok=True)
+        with open(tmp, "xb") as out:
+            out.write(self.serialize())
         os.replace(tmp, path)
         return path
 

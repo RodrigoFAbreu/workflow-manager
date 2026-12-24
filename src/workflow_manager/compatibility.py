@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from .child_env import child_env
 from .install import InstallError, UpdatePlan
 from .installation import (
     INSTALLATION_DIR,
@@ -272,9 +273,9 @@ def git_argv(repo: Path, *args: str) -> list[str]:
     return ["git", "-C", str(repo), *_GIT_CONFIG_FLAGS, *args]
 
 
-def git_env(extra_config: tuple[tuple[str, str], ...] = (),
+def git_env(target: Path, extra_config: tuple[tuple[str, str], ...] = (),
             drop_config_parameters: bool = False) -> dict[str, str]:
-    """The hermetic environment Git runs in: the process environment without the
+    """The hermetic environment Git runs in on `target`: `child_env` without the
     variables that select another repository, plus the fixed hermetic settings.
 
     `extra_config` pairs are appended through `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/
@@ -283,7 +284,7 @@ def git_env(extra_config: tuple[tuple[str, str], ...] = (),
     `drop_config_parameters` also drops `GIT_CONFIG_PARAMETERS` (what a shell
     alias's `git -c` exports), which outranks `GIT_CONFIG_COUNT`; the default keeps it.
     """
-    env = {key: value for key, value in os.environ.items()
+    env = {key: value for key, value in child_env(target).items()
            if key not in _REPOSITORY_SELECTORS
            and not (drop_config_parameters and key == "GIT_CONFIG_PARAMETERS")}
     env.update(_GIT_ENVIRONMENT)
@@ -311,7 +312,7 @@ def run_git(repo: Path, *args: str, stdin: str | None = None, raw: bool = False)
     no prompts, no optional locks, no lazy fetch. Returns the exit status with
     the output, because the partial-clone probes exit 1 for "key absent".
     """
-    env = git_env()
+    env = git_env(repo)
     try:
         if raw:
             proc = subprocess.run(git_argv(repo, *args), capture_output=True,
@@ -1993,6 +1994,8 @@ def _collision_step(refusal, repo: str, release_version, withheld: bool, files, 
     if withheld:
         return (f"{detail}\n{advice.data_step(_data_context(repo, files))}\n"
                 f"{rerun_phrase(True, True, data_page)}"), ()
+    if advice.force_cannot_help(refusal):
+        return f"{detail}\nWhat to do: {advice.forbidden_step(refusal, repo)}", ()
     if advice._not_a_directory_tail(refusal):
         return (f"{detail}\nWhat to do: move or remove that directory, or that file where a "
                 "directory goes (--force cannot replace either), then run the update again"), ()

@@ -7,7 +7,7 @@ Goal: see, without changing anything, which finished work items of a repository 
 ## Prerequisites
 
 - The `workflow-manager` command ([Install](install.md)).
-- A repository the Manager installed Workflow 2.20.0 or later into. The report comes from the repository's own `scripts/workflow_retention.py`; an older release has none.
+- A repository the Manager installed Workflow 2.20.0 or later into. The report comes from that release's `scripts/workflow_retention.py`; an older release has none.
 - For a complete answer, `gh` signed in (`gh auth login`): the script asks GitHub once per finished work item whether its pull request is merged.
 
 ## Steps
@@ -47,6 +47,13 @@ In a complete report with no finished work item, the first line reads `retention
 
 The Manager does not pass `--archive-root` or `--ttl-days`: the Workflow's defaults apply, and the section prints the archive directory and the time to live it used.
 
+## Which copy of the script runs
+
+No command of the Manager starts a file of the repository: not `status --retention`, the alert of `verify` and `doctor`, `retention-cleanup` or its unattended run. They compare the repository's `scripts/workflow_retention.py` and `scripts/workflow_forge.py`, the module it imports, with the installed release. When both are the release's own, they run the copy in the verified release. A changed file, a link, or a release that cannot be checked means no report, no alert and no cleanup, and the command names the cause. A cleanup keeps that one copy open until its last step has ended. If you changed the script yourself, you get no report until you restore it. A release that was never published can only be checked when you name its directory: `workflow-manager --release-dir DIR status --retention TARGET`.
+
+- The `python3 -I scripts/workflow_retention.py ...` commands that the Manager prints are for you to run, and they do run the repository's files. In a repository that someone else prepared, look at `scripts/` first.
+- The script and the Manager start `git` in the repository, and Git reads that repository's `.git/config`, which can name programs to run. A clone does not bring one along; a copied folder does.
+
 ## If the report is incomplete
 
 When some folder or archive could not be read, or some work items could not be checked against GitHub, the section opens with `retention: INCOMPLETE`, names what failed (at most five items, then a count), and its numbers are lower bounds. Fix what is named, then run the command again. An incomplete report is shown as incomplete even when every forge query failed; the forge cause in the table below is for a complete report, where it is the only fact.
@@ -64,6 +71,10 @@ retention: not available: CAUSE
 |---|---|
 | the repository is not managed by workflow-manager (`status` only) | `workflow-manager bootstrap TARGET` |
 | the repository has no scripts/workflow_retention.py (the Workflow release that ships it is 2.20.0 or later) | `workflow-manager update TARGET` |
+| PATH is a link, not the release's own (`scripts`, `scripts/workflow_retention.py` or `scripts/workflow_forge.py`) | put the release's file or folder in its place, then run the command again |
+| the installed PATH does not match the release (`scripts/workflow_retention.py` or `scripts/workflow_forge.py`) | `workflow-manager update TARGET --force` |
+| the installed release cannot be checked | run the command again with the network, or with `WORKFLOW_MANAGER_RELEASE_SOURCE` set to a mirror |
+| the installation record names no release | `workflow-manager --release-version X.Y.Z update TARGET (workflow-manager releases lists them)` |
 | the Python running workflow-manager cannot start: ERROR | reinstall workflow-manager (`pipx reinstall workflow-manager`) |
 | the report did not finish within 300 seconds | run `python3 -I scripts/workflow_retention.py report` in the repository |
 | the script refused (its own `error:` code and message, for example no GitHub `origin` remote or no state file) | the script's own `next step` |
@@ -208,7 +219,7 @@ retention alert: 3 of 5 thresholds reached (mode notify, policy 1a2b3c4d5e6f)
 - **finished items** counts the finished work items that still have a review folder, the number archiving and removing lowers. The folders limit is in MiB; the printed size is rounded down.
 - An incomplete report gives lower bounds: a number at or above its limit is still reached (printed `at least N`), and one below it is `not known`, never within. The `next:` step then ends with the incomplete-report step.
 - The `next:` step names the user-only command for the cause: `archive` or `remove` for the finished items and their folders (the first archivable item in the report's order; for the age threshold, the oldest finished work item older than N days that `retention-cleanup` would plan first, never one of the 3 most recent and never a young one, except that an old item whose archive cannot be read is planned first by the cleanup and passed over by the step, which names the next old item, or `nothing to archive`; a preview, not a promise, since the script judges each item again), `prune` for prunable archives (and for the archive count when some archive is past the time to live; otherwise the line says none can be pruned yet, or, for an incomplete report, that no prunable archive was observed, and that the policy's `thresholds.archives` is yours to raise). A Workflow release without the command gets `workflow-manager update`. `verify`, `doctor` and `status` never run any of them; only `retention-cleanup --unattended` runs `archive`, `remove` and, under an adopted `unattended.prune`, `prune`.
-- When the report cannot be had, one line reads `retention alert: not evaluated: CAUSE` with an indented `next:`: the script is missing or refuses, its report is malformed or times out, the report is incomplete with nothing reached, the installed `scripts/workflow_retention.py` does not match the release (the alert never starts a script `verify` reports as modified; run `workflow-manager update TARGET --force`), the installation record names no release, or the installed release cannot be checked. It is never an all-clear.
+- When the report cannot be had, one line reads `retention alert: not evaluated: CAUSE` with an indented `next:`: the script is missing or refuses, its report is malformed or times out, the report is incomplete with nothing reached, the installed `scripts/workflow_retention.py` or `scripts/workflow_forge.py` does not match the release or is a link (no file of the repository is started, see [Which copy of the script runs](#which-copy-of-the-script-runs); run `workflow-manager update TARGET --force`), the installation record names no release, or the installed release cannot be checked. It is never an all-clear.
 - The alert is not a `[warning]` finding and **never changes an exit code**: `verify` and `doctor` exit as they would without the policy.
 - It costs a run of the report: one forge query per finished work item (about 20 to 40 seconds for 25 items, 300 seconds at most), and `gh` signed in for a complete answer. A repository without an adopted `notify` or `both` policy pays nothing and sees no change. With `doctor --retention` the script runs once for both the section and the alert; `doctor` judges the script against the installed release, not the one `--release-version` names.
 
@@ -317,7 +328,7 @@ It checks these, in order, and the first that fails refuses with `error:` and `n
 3. `.workflow-manager/retention-policy.json` and `.workflow-manager/retention-adoption.json` are committed at HEAD with the bytes that were adopted;
 4. no tracked file is changed (untracked review folders are expected);
 5. the installed Workflow release is **2.25.5 or later** (an older engine can end in a traceback in the middle of a removal; `workflow-manager update TARGET`);
-6. the installed `scripts/workflow_retention.py` is the release's own;
+6. the installed `scripts/workflow_retention.py` and `scripts/workflow_forge.py` are the release's own and no links; what runs from here on is the copy in the verified release;
 7. the retention report can be had (this is the one run of the script: one forge query per finished item, `gh` signed in, 300 seconds at most);
 8. the report is complete and no removal was interrupted (finish an interrupted removal yourself, with the user-only `remove ID --apply`).
 
@@ -342,7 +353,7 @@ The `next:` line names the target as it was typed (`/srv/repo` here), quoted for
 
 `workflow-manager retention-cleanup TARGET --confirm "Run the retention cleanup DIGEST12."` runs the plan. `DIGEST12` is the first 12 characters of the plan digest the preview prints. The command does the same checks as the preview, plans again from a fresh report, and acts only if the sentence names that plan. Whitespace is collapsed and case is ignored, other words may surround it, and at least one match is needed, with every match naming the same 12 characters. A sentence for another plan (a changed plan, repository or policy all change the digest), an empty one or none of the sentence is refused with exit 2 before any `archive` or `remove` runs, and `next:` names the command that shows the current plan. A plan with no items runs nothing and the sentence is not consulted.
 
-Per item, in the preview's order and at most 5 per run, each step is a call of the target's own `scripts/workflow_retention.py` (600 seconds at most per call):
+Per item, in the preview's order and at most 5 per run, each step is a call of the release's own copy of `scripts/workflow_retention.py` (600 seconds at most per call):
 
 1. `archive ID --apply`, unless the item is `remove only`;
 2. the engine's own verification, the dry run of `remove ID`, which writes nothing;

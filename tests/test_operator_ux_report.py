@@ -16,6 +16,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import support
@@ -24,8 +25,9 @@ from support import PINNED_NEWEST, pinned_env
 import test_operator_ux as ux
 from test_operator_ux import CONFIG, next_lines, run, tree_hash
 from test_compatibility import fake_plan
-from workflow_manager import compatibility as comp
-from workflow_manager.install import CollisionError, Drift
+from workflow_manager import advice, compatibility as comp
+from workflow_manager.install import (
+    GIT_DETAIL, OUTSIDE_DETAIL, UNKNOWN_GIT_DETAIL, CollisionError, Drift)
 from workflow_manager.installation import Installation
 
 STATE = "docs/ai-workflow/WORKFLOW_STATE.json"
@@ -508,6 +510,23 @@ class TestReportSteps(ux.ReleaseCase):
         found = self.finding(report, "refused-collision")
         self.assertIn("(--force cannot replace either)", found.detail)
         self.assertEqual(found.commands, ())
+
+    def test_a_path_refused_for_where_it_leads_never_offers_force(self):
+        repo = self.fresh()
+        for path, detail, step in (("scripts/x.py", OUTSIDE_DETAIL, "put a file or folder in its"),
+                                   ("x", GIT_DETAIL, "do not trust this repository's"),
+                                   (".git", UNKNOWN_GIT_DETAIL, "rev-parse --git-dir` works")):
+            drifts = [Drift("mine", "occupied", "the repository has its own file here"),
+                      Drift(path, "occupied", detail)]
+            error = CollisionError("refusing to update: in use", drifts)
+            found = self.finding(self.report(repo, refusal=error), "refused-collision")
+            self.assertEqual(found.commands, ())
+            printed = advice.next_step(error, advice.Context(
+                args=SimpleNamespace(command="update", target=str(repo))))
+            for text in (found.detail, printed):
+                self.assertIn("--force cannot go past this", text)
+                self.assertIn(step, text)
+                self.assertNotIn("add --force", text)
 
     def test_a_collision_withholds_force_and_the_rerun_while_a_template_is_missing(self):
         repo = self.fresh()

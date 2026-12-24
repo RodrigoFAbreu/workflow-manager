@@ -33,6 +33,7 @@ operation at every write to prove it.
 
 from __future__ import annotations
 
+import os
 import shutil
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -120,7 +121,9 @@ def _write(path: Path, data: bytes, executable: bool = False) -> None:
 
 def _prune_empty_parents(path: Path, stop: Path) -> None:
     parent = path.parent
-    while parent != stop and parent.is_dir() and not any(parent.iterdir()):
+    # A link to a folder stays: the Manager did not make it, and rmdir refuses it.
+    while (parent != stop and parent.is_dir() and not parent.is_symlink()
+           and not any(parent.iterdir())):
         parent.rmdir()
         parent = parent.parent
 
@@ -296,10 +299,85 @@ def _blocked_paths(target: Path, paths: set[str]) -> list[Drift]:
     return found
 
 
+#: Why a path is refused whatever `force` says (`_forbidden_paths`).
+OUTSIDE_DETAIL = "it leads outside the repository"
+GIT_DETAIL = "it leads into the repository's .git"
+UNKNOWN_GIT_DETAIL = "it is a file, and Git cannot say which folder it names"
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except (OSError, ValueError):
+        return False
+
+
+def _git_folders(target: Path) -> tuple[Path, ...] | None:
+    """Where Git keeps this repository's data, resolved: its own folder and, for
+    a linked worktree, the common one. None when Git cannot answer."""
+    from .compatibility import _git_path     # `compatibility` imports this module
+    root = Path(os.path.realpath(target))
+    found = [_git_path(root, option) for option in ("--absolute-git-dir", "--git-common-dir")]
+    if None in found:
+        return None
+    return tuple(Path(os.path.realpath(path)) for path in found)
+
+
+def _forbidden(target: Path, rel: str, git: tuple[Path, ...], *,
+               unlinked: bool = False) -> str | None:
+    """Why the Manager must not touch `rel` once links and `..` are resolved,
+    or None. A path that is only unlinked or replaced is not followed itself:
+    its directory is what must be inside. A link that stays inside is fine.
+    `git` are the folders that hold the repository's Git data."""
+    path = target / rel
+    root = Path(os.path.realpath(target))
+    if unlinked and path.name != "..":
+        folder = Path(os.path.realpath(path.parent))
+        place = folder / path.name
+    else:
+        folder = place = Path(os.path.realpath(path))
+    if not folder.is_relative_to(root):
+        return OUTSIDE_DETAIL
+    # The same file and not the same name: some file systems ignore case.
+    # Git data above the target is not looked for: a worktree may stand in there.
+    inside = [p for p in (place, *place.parents) if p.is_relative_to(root)]
+    held = any(p == g or _same_file(p, g) for g in (root / ".git", *git) for p in inside)
+    return GIT_DETAIL if held else None
+
+
+def _forbidden_paths(target: Path, written: set[str], unlinked: set[str]) -> list[Drift]:
+    """The paths among these that lead outside the target or into its `.git`,
+    whatever `force` says. The repository may come from someone else, and so
+    may its links and the paths its record names. This looks once, before the
+    first write: a link that another process puts in place while the command
+    runs is not noticed.
+
+    A `.git` that is a file names the folder that holds the Git data, which may be
+    in the target. When Git cannot say where it is, nothing can be ruled out, so
+    that alone is a refusal."""
+    git = _git_folders(target)
+    if git is None and (target / ".git").is_file():
+        return [Drift(".git", "occupied", UNKNOWN_GIT_DETAIL)]
+    git = git or ()
+    found = {rel: _forbidden(target, rel, git, unlinked=True) for rel in unlinked}
+    found |= {rel: _forbidden(target, rel, git) or found.get(rel) for rel in written}
+    return [Drift(rel, "occupied", why) for rel, why in sorted(found.items()) if why]
+
+
+def _written_paths(target: Path, release: Release, incoming: dict[str, Artifact]) -> set[str]:
+    """The paths an operation writes in place. An existing state file is not
+    one: it is left alone."""
+    state = {t["target_path"] for t in release.state_templates()}
+    return (set(incoming) | {".gitignore", "CLAUDE.md"}
+            | {rel for rel in state if not (target / rel).exists()})
+
+
 def _merge_refusals(collisions: list[Drift], blocked: list[Drift]) -> list[Drift]:
-    """The collisions, then the blocked paths they do not already list."""
-    listed = {(d.path, d.kind) for d in collisions}
-    merged = list(collisions)
+    """The collisions, then the blocked paths they do not already list. The
+    blocked one is kept where both name a path, because `force` cannot help it."""
+    stronger = {d.path: d for d in blocked}
+    merged = [stronger.get(d.path, d) for d in collisions]
+    listed = {(d.path, d.kind) for d in merged}
     for d in blocked:
         if (d.path, d.kind) not in listed:
             merged.append(d)
@@ -398,7 +476,9 @@ def bootstrap(target: Path, release: Release, profile: str = INSTALL_PROFILE_FUL
     incoming = {a.target_path: a for a in release.installable(profile)}
     occupied = [] if force else _collisions(target, incoming)
     occupied = _merge_refusals(
-        occupied, _blocked_paths(target, set(incoming) | _other_written_paths(release)))
+        occupied,
+        _forbidden_paths(target, _written_paths(target, release, incoming), {RECORD_PATH})
+        + _blocked_paths(target, set(incoming) | _other_written_paths(release)))
     if occupied:
         raise CollisionError(
             "refusing to bootstrap: the repository already has its own file at these "
@@ -559,10 +639,11 @@ def plan_update(target: Path, release: Release, profile: str | None = None,
             modified,
         )
     occupied = [] if force else _collisions(target, incoming, already_ours=set(current.managed))
-    occupied = _merge_refusals(occupied, _blocked_paths(
-        target,
-        set(incoming) | _other_written_paths(release) | (set(current.managed) - set(incoming)),
-    ))
+    leaving = set(current.managed) - set(incoming)
+    forbidden = _forbidden_paths(target, _written_paths(target, release, incoming),
+                                 leaving | {RECORD_PATH})
+    occupied = _merge_refusals(occupied, forbidden + _blocked_paths(
+        target, set(incoming) | _other_written_paths(release) | leaving))
     if occupied:
         raise CollisionError(
             "refusing to update: this release needs paths the repository is using for "
@@ -756,6 +837,13 @@ def uninstall(target: Path) -> list[str]:
     """
     target = Path(target)
     installation = Installation.read(target)
+    forbidden = _forbidden_paths(target, set(), set(installation.managed))
+    if forbidden:
+        raise CollisionError(
+            "refusing to uninstall: the installation record names paths that the Manager "
+            "must not remove:\n  " + "\n  ".join(str(c) for c in forbidden),
+            forbidden,
+        )
     removed = []
     for rel in sorted(installation.managed):
         path = target / rel

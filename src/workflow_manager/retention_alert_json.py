@@ -124,7 +124,7 @@ def _build(target: Path, version, found: ra.Assessment) -> dict:
     return _document(target, state, EVALUATED, None, alerts, _snapshot(report), complete)
 
 
-def document(target: Path, version, script_state, outcome=None) -> dict:
+def document(target: Path, version, script_state, outcome) -> dict:
     """The alert as a dict. `script_state` and `outcome` are as for
     `retention_alert.assess`. One boundary: an exception while building the
     document is a `not_evaluated` document naming its type."""

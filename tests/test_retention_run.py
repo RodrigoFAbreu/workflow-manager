@@ -14,6 +14,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -23,6 +24,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import retention_unchecked
 import support
 from support import NEWEST_RELEASE, REPO_ROOT
 
@@ -108,6 +110,7 @@ class RunBase(tc.Base):
             stack.enter_context(mock.patch.dict(os.environ, self.env(**env), clear=True))
             stack.enter_context(mock.patch.object(cli, "_installed_script_state",
                                                   return_value=ra.SCRIPT_OK))
+            stack.enter_context(retention_unchecked.patched())
             for patch in patches:
                 stack.enter_context(patch)
             stack.enter_context(contextlib.redirect_stdout(out))
@@ -296,12 +299,12 @@ class TestStop(RunBase):
     def interrupt_at(self, key):
         real = retention.launch_script
 
-        def launch(root, *args, timeout):
+        def launch(root, *args, timeout, **kw):
             verb = args[0]
             if verb != "report" and key == verb + (" --apply" if "--apply" in args else "") \
                     + ":" + args[1]:
                 raise KeyboardInterrupt
-            return real(root, *args, timeout=timeout)
+            return real(root, *args, timeout=timeout, **kw)
         return mock.patch.object(retention, "launch_script", launch)
 
     def test_an_interrupt_stops_and_reports(self):
@@ -367,10 +370,10 @@ class TestStop(RunBase):
     def test_a_script_that_cannot_start_was_not_archived(self):
         real = retention.launch_script
 
-        def launch(root, *args, timeout):
+        def launch(root, *args, timeout, **kw):
             if args[0] == "archive":
                 raise OSError("no exec")
-            return real(root, *args, timeout=timeout)
+            return real(root, *args, timeout=timeout, **kw)
         out = self.go(patches=[mock.patch.object(retention, "launch_script", launch)])
         self.assertIn("item-00 was not archived and its folder is untouched", out.out)
 
@@ -652,9 +655,9 @@ class TestReport(RunBase):
         real = retention.launch_script
         attempted = []
 
-        def cannot_start(root, *args, timeout):
+        def cannot_start(root, *args, timeout, **kw):
             if args[0] == "report":
-                return real(root, *args, timeout=timeout)
+                return real(root, *args, timeout=timeout, **kw)
             attempted.append(tuple(args[:2]))
             raise OSError("no such interpreter")
         out = self.go(patches=[mock.patch.object(retention, "launch_script", cannot_start)])
@@ -685,7 +688,7 @@ class TestReport(RunBase):
         with mock.patch.dict(os.environ, self.env(STUB_REPORT=str(self.put_report(self.rep)),
                                                   STUB_SCENARIO=str(self.scenario)), clear=True), \
                 mock.patch.object(sys, "stdout", Recorder()):
-            rr.run(self.repo, self.plan())
+            rr.run(self.repo, self.plan(), script=retention_unchecked.own(self.repo))
         lines = [i for i, (kind, text) in enumerate(events) if kind == "write" and text == "\n"]
         self.assertGreaterEqual(len(lines), 5)
         for index in lines:
@@ -705,7 +708,7 @@ class TestEndToEnd(unittest.TestCase):
 
     DRIVER = r"""
 import json, sys
-sys.path.insert(0, "scripts")
+sys.path.insert(0, sys.argv.pop(1))   # as the script does with its own folder
 import workflow_retention as wr
 def resolve(repo_root):
     return {"path": "/usr/bin/gh", "sha256": "0" * 64}
@@ -764,11 +767,15 @@ sys.exit(wr.main(sys.argv[1:], run=run, resolve=resolve))
     def launcher(self):
         driver = self.DRIVER
         real_home = self.home
+        self.launched = []
 
-        def launch(root, *args, timeout):
+        def launch(root, *args, timeout, script):
+            self.launched.append((args[0], script))
+            self.assertTrue(script.is_file())
+            self.assertFalse(script.is_relative_to(self.repo.resolve()))
             env = {**os.environ, "HOME": str(real_home)}
-            proc = subprocess.run([sys.executable, "-I", "-B", "-c", driver, *args],
-                                  cwd=str(root), capture_output=True, timeout=timeout, env=env)
+            proc = subprocess.run([sys.executable, "-I", "-B", "-c", driver, str(script.parent),
+                                   *args], cwd=str(script.parent), capture_output=True, timeout=timeout, env=env)
             return proc.returncode, proc.stdout, proc.stderr
         return launch
 
@@ -776,10 +783,48 @@ sys.exit(wr.main(sys.argv[1:], run=run, resolve=resolve))
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(retention, "launch_script", self.launcher()), \
                 mock.patch.object(cli, "_installed_script_state", return_value=ra.SCRIPT_OK), \
-                mock.patch.dict(os.environ, support.cli_env(), clear=True), \
+                mock.patch.dict(os.environ, support.cli_env(
+                    XDG_STATE_HOME=str(self.work / "state")), clear=True), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = cli.main(["--release-version", NEWEST_RELEASE, COMMAND, str(self.repo), *extra])
         return tc.Out(code, out.getvalue(), err.getvalue())
+
+    def test_the_unattended_run_archives_removes_and_prunes_with_the_release_s_copy(self):
+        """Every engine call of one run uses one copy, outside the repository."""
+        marker = self.work / "marker"
+        (self.repo / "scripts" / "argparse.py").write_text(f"open({str(marker)!r}, 'w').close()\n")
+        policy = {"schema_version": 1, "mode": "cleanup", "thresholds": {"finished_items": 3},
+                  "unattended": {"cleanup": True, "prune": True, "keep_recent": 3,
+                                 "ttl_days": 14, "prune_max_per_run": 5}}
+
+        def adopt(items):
+            policy["thresholds"]["finished_items"] = items
+            rp.policy_path(self.repo).write_text(json.dumps(policy))
+            rp.apply(self.repo, rp.usable_policy(self.repo),
+                     rp.unattended_sentence(rp.digest_of(policy)))
+            git(self.repo, "add", "-A")
+            git(self.repo, "commit", "-q", "-m", "adopt")
+
+        store = self.home / ".local/share/workflow-archive/example"
+        adopt(4)
+        first = self.invoke("--unattended")
+        self.assertEqual(first.code, 0, first.out + first.err)
+        removed = {p.name for p in store.glob("*.tar.zst")}
+        self.assertTrue(removed)
+        for path in store.iterdir():     # those archives become old
+            if path.suffix == ".jsonl":
+                path.write_text(re.sub(r"20\d\d-\d\d-\d\dT", "2026-01-01T", path.read_text()))
+            elif path.is_file():
+                os.utime(path, (1.6e9, 1.6e9))
+        adopt(3)
+        second = self.invoke("--unattended")
+        self.assertEqual(second.code, 0, second.out + second.err)
+        self.assertFalse(removed & {p.name for p in store.glob("*.tar.zst")}, second.out)
+        self.assertEqual({verb for verb, _ in self.launched},
+                         {"report", "archive", "remove", "prune"})
+        self.assertEqual(len({script for _, script in self.launched}), 1)
+        self.assertFalse(self.launched[0][1].exists())
+        self.assertFalse(marker.exists())
 
     def test_the_real_engine_archives_verifies_and_removes(self):
         preview = self.invoke()
@@ -789,7 +834,8 @@ sys.exit(wr.main(sys.argv[1:], run=run, resolve=resolve))
         head = git(self.repo, "rev-parse", "HEAD").stdout
         status = git(self.repo, "status", "--porcelain").stdout
         out = self.invoke("--confirm", sentence)
-        self.assertEqual((out.code, out.err), (0, ""), out.out)
+        self.assertEqual(out.code, 0, out.out + out.err)
+        self.assertLessEqual(len(out.err.splitlines()), 1, out.err)   # where the release is from
         self.assertIn("retention cleanup: done, ", out.out)
         store = self.home / ".local" / "share" / "workflow-archive" / "example"
         removed = [line for line in out.out.splitlines() if line.endswith("removed")]

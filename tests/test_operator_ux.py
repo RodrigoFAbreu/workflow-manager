@@ -723,6 +723,39 @@ class TestRefusals(TargetCase):
                 self.assertIn("occupied: .workflow-manager (it is a file, not a directory)", proc.stderr)
                 self.assertEqual(tree_hash(repo), before)
 
+    def test_a_path_that_leads_outside_is_refused_with_its_own_step(self):
+        repo = self.fresh()
+        outside = repo.parent / "outside"
+        outside.mkdir()
+        (outside / "keep").write_text("mine\n")
+        shutil.rmtree(repo / "scripts")
+        (repo / "scripts").symlink_to(outside)
+        before = tree_hash(repo)
+        for argv in (["update"], ["update", "--force"], ["uninstall"]):
+            with self.subTest(argv=argv):
+                proc = run(*argv, str(repo))
+                self.assertEqual(proc.returncode, 2, proc.stderr)
+                self.assertIn("occupied: scripts/workflow_state.py (it leads outside the repository)",
+                              proc.stderr)
+                self.assertIn("--force cannot go past this", next_lines(proc.stderr)[0])
+                self.assertEqual(tree_hash(repo), before)
+        self.assertEqual([p.name for p in outside.iterdir()], ["keep"])
+
+    def test_a_path_that_leads_into_git_is_refused_with_the_same_step(self):
+        repo = self.fresh()
+        record = json.loads((repo / RECORD).read_text())
+        record["managed"][".git/HEAD"] = {"sha256": "0" * 64, "executable": False}
+        (repo / RECORD).write_text(json.dumps(record))
+        head = (repo / ".git/HEAD").read_bytes()
+        for argv in (["update", "--force"], ["uninstall"]):
+            with self.subTest(argv=argv):
+                proc = run(*argv, str(repo))
+                self.assertEqual(proc.returncode, 2, proc.stderr)
+                self.assertIn("occupied: .git/HEAD (it leads into the repository's .git)",
+                              proc.stderr)
+                self.assertIn("--force cannot go past this", next_lines(proc.stderr)[0])
+        self.assertEqual((repo / ".git/HEAD").read_bytes(), head)
+
     def test_a_directory_at_the_record_tmp_is_refused_and_a_leftover_file_is_not(self):
         repo = self.fresh()
         tmp = repo / (RECORD + ".tmp")
