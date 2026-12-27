@@ -86,10 +86,10 @@ def _git(target: Path, *args: str,
     # overrides; it is dropped, for the discovery and the status alike. The pairs
     # go in through `GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, so a driver name with
     # an `=` in it (which `-c key=value` splits at the first one) is switched off too.
-    env = compatibility.git_env(target, config, drop_config_parameters=True)
+    options = compatibility.git_options(target, config, drop_config_parameters=True)
     return subprocess.run(
         compatibility.git_argv(target, *args),
-        capture_output=True, timeout=GIT_TIMEOUT_SECONDS, check=False, env=env)
+        capture_output=True, timeout=GIT_TIMEOUT_SECONDS, check=False, **options)
 
 
 def _git_failed(error: Exception) -> Refusal:
@@ -277,6 +277,13 @@ def preflight(target: Path, version, script_state, open_script, record_refusal=N
     if flag != retention_alert.SCRIPT_OK:
         raise Refusal(f"retention cleanup: {retention_alert.CAUSE_MODIFIED}",
                       f"{retention.PROGRAM} update {quoted} --force")
+    # The script finds the archive store by `HOME` alone and runs in a folder that is
+    # deleted afterwards.
+    home = os.environ.get("HOME")
+    if home and not os.path.isabs(home):
+        raise Refusal("retention cleanup: HOME is not an absolute path",
+                      "set HOME to the absolute path of your home folder, then run the command "
+                      "again")
     # 7. the report
     try:
         script = open_script()

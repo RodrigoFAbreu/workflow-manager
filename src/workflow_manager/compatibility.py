@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from .child_env import child_env
+from .child_env import git_start
 from .install import InstallError, UpdatePlan
 from .installation import (
     INSTALLATION_DIR,
@@ -237,7 +237,7 @@ def slash_command(name: str, *args: str) -> Command:
 GIT_TIMEOUT_SECONDS = 10
 _GIT_CONFIG_FLAGS = (
     "--no-optional-locks",
-    "-c", "core.fsmonitor=false",
+    "-c", "core.fsmonitor=",   # empty: Git before 2.36 takes `false` for the name of a program
     "-c", "core.untrackedCache=false",
     "-c", "gc.auto=0",
     "-c", "maintenance.auto=false",
@@ -248,14 +248,6 @@ _GIT_ENVIRONMENT = {
     "GIT_OPTIONAL_LOCKS": "0",
     "GIT_NO_LAZY_FETCH": "1",
 }
-
-
-# Variables that point Git at another repository than `git -C <target>` names,
-# as a hook or wrapper exports them.
-_REPOSITORY_SELECTORS = frozenset({
-    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX",
-})
 
 
 @dataclass(frozen=True)
@@ -273,10 +265,10 @@ def git_argv(repo: Path, *args: str) -> list[str]:
     return ["git", "-C", str(repo), *_GIT_CONFIG_FLAGS, *args]
 
 
-def git_env(target: Path, extra_config: tuple[tuple[str, str], ...] = (),
-            drop_config_parameters: bool = False) -> dict[str, str]:
-    """The hermetic environment Git runs in on `target`: `child_env` without the
-    variables that select another repository, plus the fixed hermetic settings.
+def git_options(target: Path, extra_config: tuple[tuple[str, str], ...] = (),
+                drop_config_parameters: bool = False) -> dict:
+    """The keyword arguments with which `subprocess` starts Git on `target`: those of
+    `git_start`, with the fixed hermetic settings in the environment.
 
     `extra_config` pairs are appended through `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/
     `GIT_CONFIG_VALUE_n` (key and value kept apart, so a key with an `=` in it is
@@ -284,9 +276,10 @@ def git_env(target: Path, extra_config: tuple[tuple[str, str], ...] = (),
     `drop_config_parameters` also drops `GIT_CONFIG_PARAMETERS` (what a shell
     alias's `git -c` exports), which outranks `GIT_CONFIG_COUNT`; the default keeps it.
     """
-    env = {key: value for key, value in child_env(target).items()
-           if key not in _REPOSITORY_SELECTORS
-           and not (drop_config_parameters and key == "GIT_CONFIG_PARAMETERS")}
+    options = git_start(target)
+    env = options["env"]
+    if drop_config_parameters:
+        env.pop("GIT_CONFIG_PARAMETERS", None)
     env.update(_GIT_ENVIRONMENT)
     if extra_config:
         try:
@@ -297,7 +290,7 @@ def git_env(target: Path, extra_config: tuple[tuple[str, str], ...] = (),
             env[f"GIT_CONFIG_KEY_{start + offset}"] = key
             env[f"GIT_CONFIG_VALUE_{start + offset}"] = value
         env["GIT_CONFIG_COUNT"] = str(start + len(extra_config))
-    return env
+    return options
 
 
 def run_git(repo: Path, *args: str, stdin: str | None = None, raw: bool = False) -> GitResult:
@@ -312,15 +305,15 @@ def run_git(repo: Path, *args: str, stdin: str | None = None, raw: bool = False)
     no prompts, no optional locks, no lazy fetch. Returns the exit status with
     the output, because the partial-clone probes exit 1 for "key absent".
     """
-    env = git_env(repo)
+    options = git_options(repo)
     try:
         if raw:
             proc = subprocess.run(git_argv(repo, *args), capture_output=True,
                                   input=None if stdin is None else stdin.encode("latin-1"),
-                                  timeout=GIT_TIMEOUT_SECONDS, env=env)
+                                  timeout=GIT_TIMEOUT_SECONDS, **options)
             return GitResult(proc.returncode, proc.stdout.decode("latin-1"))
         proc = subprocess.run(git_argv(repo, *args), capture_output=True, text=True,
-                              input=stdin, timeout=GIT_TIMEOUT_SECONDS, env=env)
+                              input=stdin, timeout=GIT_TIMEOUT_SECONDS, **options)
     except (OSError, subprocess.SubprocessError, UnicodeError):
         return GitResult(None)
     return GitResult(proc.returncode, proc.stdout)

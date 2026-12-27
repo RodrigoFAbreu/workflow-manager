@@ -39,6 +39,7 @@ import contextlib
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -49,7 +50,7 @@ from pathlib import Path
 from . import advice, retention, retention_alert, retention_alert_json, retention_cleanup
 from . import retention_policy, retention_run, retention_unattended
 from . import source as release_source
-from .child_env import child_env
+from .child_env import git_start
 from .compatibility import (
     ContainmentError,
     MALFORMED_BLOCK,
@@ -137,7 +138,7 @@ def _git(root: Path, *args: str) -> str | None:
     is never an error, so every Git problem falls through to the next line."""
     try:
         proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True,
-                              timeout=_GIT_TIMEOUT_SECONDS, env=child_env(root))
+                              timeout=_GIT_TIMEOUT_SECONDS, **git_start(root))
     except (OSError, subprocess.SubprocessError):
         return None
     if proc.returncode != 0:
@@ -1413,6 +1414,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if signal.getsignal(signal.SIGCHLD) is signal.SIG_IGN:
+        # Inherited from the caller. The exit code of a child would be lost.
+        signal.signal(signal.SIGCHLD, signal.SIG_DFL)
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "doctor" and args.json and not args.retention:

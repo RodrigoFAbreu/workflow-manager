@@ -779,12 +779,12 @@ sys.exit(wr.main(sys.argv[1:], run=run, resolve=resolve))
             return proc.returncode, proc.stdout, proc.stderr
         return launch
 
-    def invoke(self, *extra):
+    def invoke(self, *extra, **env):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(retention, "launch_script", self.launcher()), \
                 mock.patch.object(cli, "_installed_script_state", return_value=ra.SCRIPT_OK), \
                 mock.patch.dict(os.environ, support.cli_env(
-                    XDG_STATE_HOME=str(self.work / "state")), clear=True), \
+                    XDG_STATE_HOME=str(self.work / "state"), **env), clear=True), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = cli.main(["--release-version", NEWEST_RELEASE, COMMAND, str(self.repo), *extra])
         return tc.Out(code, out.getvalue(), err.getvalue())
@@ -825,6 +825,24 @@ sys.exit(wr.main(sys.argv[1:], run=run, resolve=resolve))
         self.assertEqual(len({script for _, script in self.launched}), 1)
         self.assertFalse(self.launched[0][1].exists())
         self.assertFalse(marker.exists())
+
+    def test_a_relative_home_is_refused_and_every_review_folder_stays(self):
+        policy = {"schema_version": 1, "mode": "cleanup", "thresholds": {"finished_items": 3},
+                  "unattended": {"cleanup": True, "prune": True, "keep_recent": 3,
+                                 "ttl_days": 14, "prune_max_per_run": 5}}
+        rp.policy_path(self.repo).write_text(json.dumps(policy))
+        rp.apply(self.repo, rp.usable_policy(self.repo),
+                 rp.unattended_sentence(rp.digest_of(policy)))
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "adopt")
+        before = tree_hash(self.repo)
+        for extra in ((), ("--unattended",), ("--confirm", "Run the retention cleanup 0.")):
+            with self.subTest(extra):
+                out = self.invoke(*extra, HOME="home")
+                self.assertEqual((out.code, out.out), (2, ""))
+                self.assertIn("error: retention cleanup: HOME is not an absolute path", out.err)
+                self.assertEqual((self.launched, tree_hash(self.repo)), ([], before))
+        self.assertEqual(self.invoke("--unattended").code, 0)
 
     def test_the_real_engine_archives_verifies_and_removes(self):
         preview = self.invoke()

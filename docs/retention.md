@@ -328,7 +328,7 @@ It checks these, in order, and the first that fails refuses with `error:` and `n
 3. `.workflow-manager/retention-policy.json` and `.workflow-manager/retention-adoption.json` are committed at HEAD with the bytes that were adopted;
 4. no tracked file is changed (untracked review folders are expected);
 5. the installed Workflow release is **2.25.5 or later** (an older engine can end in a traceback in the middle of a removal; `workflow-manager update TARGET`);
-6. the installed `scripts/workflow_retention.py` and `scripts/workflow_forge.py` are the release's own and no links; what runs from here on is the copy in the verified release;
+6. the installed `scripts/workflow_retention.py` and `scripts/workflow_forge.py` are the release's own and no links; what runs from here on is the copy in the verified release. `HOME`, when it is set, is an absolute path: the archive store lies below it;
 7. the retention report can be had (this is the one run of the script: one forge query per finished item, `gh` signed in, 300 seconds at most);
 8. the report is complete and no removal was interrupted (finish an interrupted removal yourself, with the user-only `remove ID --apply`).
 
