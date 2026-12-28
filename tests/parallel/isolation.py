@@ -297,6 +297,10 @@ FIXTURE_SOURCE = Path(__file__).resolve().parents[2] / "src" / "workflow_manager
 #: Where the executor builds the run's Git template, under its run directory.
 GIT_TEMPLATE_DIR_NAME = "git-template"
 
+#: A chunk's `XDG_CONFIG_HOME`, beside the template: its `git/config` holds
+#: the same settings, for a suite that starts Git without any `GIT_*` variable.
+GIT_CONFIG_HOME_NAME = "git-config-home"
+
 #: What Git's own default template is read without: a user or system
 #: `init.templateDir`, and any inherited config entries (an operator's
 #: `-c init.templateDir=...` reaches a child through these).
@@ -465,11 +469,13 @@ def build_git_template(run_dir: Path) -> Path:
     """`<run_dir>/git-template/`: Git's own default template plus a `config`
     holding `THROWAWAY_GIT_CONFIG`, which Git copies into every repository
     `git init` or `git clone` creates (plan 5.2). Built once per run, before
-    any chunk starts; returns its path."""
+    any chunk starts; returns its path. `<run_dir>/git-config-home/git/config`
+    is written beside it with the same settings (`chunk_env`)."""
     run_dir = Path(run_dir)
     template = run_dir / GIT_TEMPLATE_DIR_NAME
     scratch = run_dir / "git-template-scratch"
-    for path in (template, scratch):
+    config_home = run_dir / GIT_CONFIG_HOME_NAME
+    for path in (template, scratch, config_home):
         if path.exists():
             shutil.rmtree(path)
     env = {name: value for name, value in os.environ.items()
@@ -489,9 +495,11 @@ def build_git_template(run_dir: Path) -> Path:
                 shutil.copytree(entry, template / entry.name, symlinks=True)
             else:
                 shutil.copy2(entry, template / entry.name, follow_symlinks=False)
-        for key, value in THROWAWAY_GIT_CONFIG.items():
-            subprocess.run(["git", "config", "--file", str(template / "config"), key, value],
-                           check=True, capture_output=True, env=env)
+        (config_home / "git").mkdir(parents=True)
+        for config in (template / "config", config_home / "git" / "config"):
+            for key, value in THROWAWAY_GIT_CONFIG.items():
+                subprocess.run(["git", "config", "--file", str(config), key, value],
+                               check=True, capture_output=True, env=env)
     finally:
         if scratch.exists():
             shutil.rmtree(scratch)
@@ -516,7 +524,8 @@ def chunk_env(tmpdir: Path, extra: dict | None = None, base: dict | None = None,
     the test-cleanup plan): `THROWAWAY_GIT_CONFIG` appended to the
     `GIT_CONFIG_*` series, and `GIT_TEMPLATE_DIR` set to `git_template` --
     or, when none is given, removed, so an inherited template never reaches
-    a chunk, plus `GIT_CEILING_DIRECTORIES` led by the private `TMPDIR`, so
+    a chunk -- and `XDG_CONFIG_HOME` set to the folder built beside the
+    template, plus `GIT_CEILING_DIRECTORIES` led by the private `TMPDIR`, so
     Git never ascends above the chunk's scratch into a stray ancestor
     repository (an inherited entry stays after it; a nested call is a
     no-op), plus `GH_TELEMETRY=false` and `DO_NOT_TRACK=1`, so a `gh` a test
@@ -537,6 +546,7 @@ def chunk_env(tmpdir: Path, extra: dict | None = None, base: dict | None = None,
         env.pop("GIT_TEMPLATE_DIR", None)
     else:
         env["GIT_TEMPLATE_DIR"] = str(git_template)
+        env["XDG_CONFIG_HOME"] = str(Path(git_template).parent / GIT_CONFIG_HOME_NAME)
     return quiet_git_config(env)
 
 

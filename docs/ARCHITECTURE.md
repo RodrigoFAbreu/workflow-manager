@@ -943,7 +943,7 @@ orphans something.
   `src/workflow_manager/fixture.py` holds `maintenance.auto=false`,
   `gc.auto=0`, `maintenance.autoDetach=false` and `gc.autoDetach=false`.
   Nothing writes them outside a throwaway repository, a chunk's environment
-  or the run's template directory. The global and system Git config are
+  or the run's own directory. The global and system Git config are
   never touched.
 - **The environment layer** (`isolation.chunk_env`). Every chunk's
   environment appends the four pairs to the `GIT_CONFIG_COUNT` series. The
@@ -959,9 +959,13 @@ orphans something.
   `<run_dir>/git-template/` once per run, from Git's default template plus
   a `config` holding the four keys, and sets `GIT_TEMPLATE_DIR` to it, so
   every repository a chunk initialises or clones carries them in its own
-  local config. This is the only layer that reaches the frozen suites'
+  local config. This layer reaches the frozen suites'
   own repositories, and it also reaches the frozen engine's scratch evidence
-  clone, whose named test runs Git with a `PATH`-only environment.
+  clone, whose named test runs Git with a `PATH`-only environment. A suite
+  that starts Git without any `GIT_*` variable gets neither the series nor the
+  template. For it the executor writes the four keys into
+  `<run_dir>/git-config-home/git/config` too, and `XDG_CONFIG_HOME` names
+  that folder.
 - **The per-repository layer.** `configure_throwaway_repo(root)` writes the
   keys into one repository, and `init_git_repo` calls it. Every host
   `git init` is an `init_git_repo` call, and every clone is followed by
@@ -1007,11 +1011,13 @@ orphans something.
   is to fix an orphan from this repository's own code at the source, and to
   declare it only when orphaning is the test's subject. An orphan from
   frozen code is declared with its class named. A declaration that
-  tolerated nothing in a run is listed as unused. Today there are nine
+  tolerated nothing in a run is listed as unused. Today there are thirteen
   declarations: five host classes that kill chunk groups on purpose, and
-  the frozen `TestStateLock` in the selected release's four fixtures, whose
-  `multiprocessing` forkserver (the default on Python 3.14) outlives its
-  chunk.
+  two frozen classes in the selected release's four fixtures:
+  `TestStateLock`, whose `multiprocessing` forkserver (the default on
+  Python 3.14) outlives its chunk, and `TestProgramTable` (since 2.29.24),
+  whose short `bash` runs can end before their own process substitution
+  has.
 - **Whole-run use.** The same wrapper measures a whole run:
 
   ```bash
