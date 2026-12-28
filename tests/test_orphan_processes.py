@@ -439,6 +439,17 @@ class TestThrowawayRepositories(_Tmp):
                     self.assertEqual(_tree(repo / ".git" / sub), _tree(default / ".git" / sub),
                                      sub)
 
+    def test_git_without_any_git_variable_is_quiet_too(self):
+        """A frozen suite may start Git without the `GIT_*` variables and with a `HOME` of its own."""
+        env = isolation.chunk_env(self.tmp / "chunk-tmp", base=stripped_env(),
+                                  git_template=isolation.build_git_template(self.tmp / "run"))
+        bare = {name: value for name, value in env.items() if not name.startswith("GIT_")}
+        bare["HOME"] = str(self.tmp / "home")
+        repo = self.plain_repo()
+        self.assertEqual(set(self.local_config(repo).values()), {None})
+        for key, value in THROWAWAY_GIT_CONFIG.items():
+            self.assertEqual(git(repo, "config", "--get", key, env=bare).stdout.strip(), value, key)
+
     def test_a_direct_run_chunk_without_a_template_drops_an_inherited_one(self):
         run_dir = self.tmp / "run"
         record = isolation.chunk_paths(run_dir, "env").record
