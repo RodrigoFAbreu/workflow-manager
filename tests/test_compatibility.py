@@ -24,6 +24,7 @@ from unittest import mock
 import support
 from support import PINNED_VERSIONS
 
+from workflow_manager import programs
 import workflow_manager.compatibility as comp
 from workflow_manager.compatibility import (
     BLOCKED,
@@ -583,7 +584,7 @@ class TestPartialClone(Case):
 class TestRunGit(Case):
     def test_the_hermetic_flags_and_environment(self):
         argv = comp.git_argv(self.target, "status")
-        for flag in ("--no-optional-locks", "core.fsmonitor=false", "core.untrackedCache=false",
+        for flag in ("--no-optional-locks", "core.fsmonitor=", "core.untrackedCache=false",
                      "gc.auto=0", "maintenance.auto=false", "core.hooksPath=/dev/null"):
             self.assertIn(flag, argv)
         self.assertEqual(argv[:3], ["git", "-C", str(self.target)])
@@ -604,14 +605,14 @@ class TestRunGit(Case):
         def fake(argv, **kwargs):
             seen.update(kwargs["env"])
             return subprocess.CompletedProcess(argv, 0, "out", "")
-        hostile = {name: "/elsewhere" for name in comp._REPOSITORY_SELECTORS}
+        selectors = {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+                     "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
+                     "GIT_PREFIX", "GIT_EXTERNAL_DIFF", "GIT_ATTR_SOURCE"}
+        hostile = {name: "/elsewhere" for name in selectors}
         with mock.patch.dict(comp.os.environ, hostile), \
                 mock.patch.object(comp.subprocess, "run", fake):
             comp.run_git(self.target, "status")
-        self.assertEqual(set(seen) & comp._REPOSITORY_SELECTORS, set())
-        for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
-                     "GIT_OBJECT_DIRECTORY"):
-            self.assertIn(name, comp._REPOSITORY_SELECTORS)
+        self.assertEqual(set(seen) & selectors, set())
 
     def test_exit_status_is_returned_and_failures_are_marked(self):
         absent = comp.run_git(self.target, "config", "--get", "extensions.partialClone")
@@ -663,7 +664,7 @@ class TestGitEnv(unittest.TestCase):
     def test_the_defaults_keep_the_config_parameters_and_drop_the_selectors(self):
         extra = {"GIT_CONFIG_PARAMETERS": "'core.x=1'", "GIT_DIR": "/elsewhere"}
         with mock.patch.dict(os.environ, extra):
-            env = comp.git_env(Path("/a/b"))
+            env = comp.git_options(Path("/a/b"))["env"]
         self.assertEqual(env["GIT_CONFIG_PARAMETERS"], "'core.x=1'")
         self.assertNotIn("GIT_DIR", env)
         for key, value in comp._GIT_ENVIRONMENT.items():
@@ -671,14 +672,15 @@ class TestGitEnv(unittest.TestCase):
 
     def test_drop_config_parameters_drops_only_that(self):
         with mock.patch.dict(os.environ, {"GIT_CONFIG_PARAMETERS": "'core.x=1'", "KEEP": "1"}):
-            env = comp.git_env(Path("/a/b"), drop_config_parameters=True)
+            env = comp.git_options(Path("/a/b"), drop_config_parameters=True)["env"]
         self.assertNotIn("GIT_CONFIG_PARAMETERS", env)
         self.assertEqual(env["KEEP"], "1")
 
     def test_extra_pairs_follow_the_entries_the_environment_carries(self):
         with mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "a.b",
                                           "GIT_CONFIG_VALUE_0": "c"}):
-            env = comp.git_env(Path("/a/b"), (("filter.x=y.clean", ""), ("filter.x=y.required", "false")))
+            env = comp.git_options(Path("/a/b"), (("filter.x=y.clean", ""),
+                                                  ("filter.x=y.required", "false")))["env"]
         self.assertEqual(env["GIT_CONFIG_COUNT"], "3")
         self.assertEqual((env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"]), ("a.b", "c"))
         self.assertEqual((env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"]),
@@ -687,7 +689,7 @@ class TestGitEnv(unittest.TestCase):
 
     def test_a_bad_count_starts_at_zero(self):
         with mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "nope"}):
-            env = comp.git_env(Path("/a/b"), (("k", "v"),))
+            env = comp.git_options(Path("/a/b"), (("k", "v"),))["env"]
         self.assertEqual((env["GIT_CONFIG_COUNT"], env["GIT_CONFIG_KEY_0"]), ("1", "k"))
 
     def test_run_git_environment_is_unchanged(self):
@@ -700,9 +702,7 @@ class TestGitEnv(unittest.TestCase):
         with mock.patch.dict(os.environ, marker), \
                 mock.patch.object(comp.subprocess, "run", fake):
             comp.run_git(Path("/a/b"), "status")
-            # what `run_git` built before `git_env` existed (662e6c2)
-            expected = {k: v for k, v in os.environ.items()
-                        if k not in comp._REPOSITORY_SELECTORS}
+            expected = programs.kept_environment()
             expected.update(comp._GIT_ENVIRONMENT)
         self.assertEqual(seen, expected)
         self.assertEqual(seen["GIT_CONFIG_PARAMETERS"], "'core.x=1'")

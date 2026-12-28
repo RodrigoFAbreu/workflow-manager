@@ -465,6 +465,18 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
                              f"/redirect/{left - 1}/{rest}" if left > 1 else f"/{rest}")
             self.end_headers()
             return
+        if len(parts) > 3 and parts[1] == "endless":
+            self.send_response(302)
+            self.send_header("Location", "/" + "/".join(parts[3:]))
+            self.end_headers()
+            with contextlib.suppress(OSError):
+                while True:
+                    self.wfile.write(b"x" * 65536)
+            return
+        if len(parts) > 3 and parts[1] == "broken":
+            self.wfile.write(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nno size\r\n" if parts[2] == "body"
+                             else b"no answer\r\n\r\n")
+            return
         super().do_GET()
 
     def log_message(self, *args):
@@ -654,6 +666,33 @@ class TestFetch(_SourceTest):
     def test_redirects_are_followed(self):
         url = self.serve().replace("/{version}/", "/redirect/5/{version}/")
         self.assertPristine(self.resolved(self.cache(url)))
+
+    def test_the_body_of_a_redirect_is_not_read(self):
+        url = self.serve().replace("/{version}/", "/endless/x/{version}/")
+        with mock.patch.object(source, "FETCH_TIMEOUT_SECONDS", 10):
+            self.assertPristine(self.resolved(self.cache(url)))
+
+    def test_a_broken_answer_is_unavailable(self):
+        for how in ("body", "start"):
+            where = self.serve().replace("/{version}/", f"/broken/{how}/{{version}}/")
+            with self.subTest(how):
+                with self.assertRaises(source.ReleaseUnavailableError):
+                    self.cache(where).ensure(VERSION)
+                with self.assertRaises(source.ReleaseUnavailableError):
+                    source._http_read(where.replace("{version}", VERSION) + "x", 100, None)
+
+    def test_an_escaped_character_in_the_host_is_refused(self):
+        for url in ("http://127.0.0.1%2eexample.com/{version}/", "https://a%2fb.example/{version}/",
+                    "https://me%40x@a%2fb.example/{version}/"):
+            with self.subTest(url), self.assertRaises(source.ReleaseUnavailableError) as raised:
+                source.ReleaseSource(url)
+            self.assertIn("escaped", str(raised.exception))
+        source.ReleaseSource("https://me%40x@example.com/{version}/%20/")
+
+    def test_a_file_address_does_not_go_to_a_proxy(self):
+        cache = self.cache(self.served.as_uri() + "/{version}/")
+        with mock.patch.dict(os.environ, {"file_proxy": "http://127.0.0.1:9", "no_proxy": ""}):
+            self.assertPristine(self.resolved(cache))
 
     def test_more_than_five_redirects_are_refused(self):
         url = self.serve().replace("/{version}/", "/redirect/6/{version}/")

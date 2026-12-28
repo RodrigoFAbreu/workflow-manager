@@ -662,6 +662,12 @@ class TestPreflight(Base):
         self.assertIn(ra.CAUSE_UNCHECKED, err.getvalue())
         self.assertEqual(self.script_calls(), [])
 
+    def test_a_home_folder_that_is_not_absolute(self):
+        for home in ("here", "./here", "~"):
+            with self.subTest(home):
+                self.refused(self.call(HOME=home), "HOME is not an absolute path",
+                             "set HOME to the absolute path of your home folder")
+
     def test_steps_one_to_six_start_no_script(self):
         record = rp.record_path(self.repo)
         adopted_record = record.read_bytes()

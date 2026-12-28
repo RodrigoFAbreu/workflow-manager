@@ -73,6 +73,8 @@ LISTING_PAGE_SIZE = 100
 FETCH_TIMEOUT_SECONDS = 60
 MAX_ASSET_BYTES = 64 * 1024 * 1024
 MAX_REDIRECTS = 5
+#: What a failed fetch raises. A broken answer is an `HTTPException`, which is no `OSError`.
+FETCH_ERRORS = (OSError, ValueError, http.client.HTTPException)
 LOOPBACK_HOSTS = ("localhost",)
 
 #: Per request, and for all of one command's choosing walk (3.2).
@@ -281,6 +283,9 @@ def _is_loopback(host: str | None) -> bool:
 def _check_url(url: str) -> None:
     """`https://`, `file://`, or `http://` to a loopback host; nothing else."""
     parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "file" and "%" in parts.netloc.rpartition("@")[2]:
+        raise ReleaseUnavailableError(
+            f"refusing release source {url!r}: the host holds an escaped character")
     if parts.scheme in ("https", "file"):
         return
     if parts.scheme == "http" and _is_loopback(parts.hostname):
@@ -302,7 +307,18 @@ class _RedirectHandler(urllib.request.HTTPRedirectHandler):
                 f"refusing redirect from {req.full_url} to {newurl}: it drops https",
                 kind="source-response")
         _check_url(newurl)
+        if fp is not None:
+            fp.close()   # the base class would read the body of the answer, however long
         return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _opener(*handlers) -> urllib.request.OpenerDirector:
+    """An opener with this module's redirects and the proxies of the environment, but none
+    for a `file:` address, which is read from the disk."""
+    proxies = {scheme: proxy for scheme, proxy in urllib.request.getproxies().items()
+               if scheme != "file"}
+    return urllib.request.build_opener(
+        _RedirectHandler, urllib.request.ProxyHandler(proxies), *handlers)
 
 
 class ReleaseSource:
@@ -345,12 +361,11 @@ class ReleaseSource:
                 with open(where, "rb") as stream:
                     _copy_capped(stream, dest, where)
                 return
-            opener = urllib.request.build_opener(_RedirectHandler)
-            with opener.open(where, timeout=FETCH_TIMEOUT_SECONDS) as stream:
+            with _opener().open(where, timeout=FETCH_TIMEOUT_SECONDS) as stream:
                 _copy_capped(stream, dest, where)
         except ReleaseUnavailableError:
             raise
-        except (OSError, urllib.error.URLError, ValueError) as exc:
+        except FETCH_ERRORS as exc:
             raise ReleaseUnavailableError(
                 f"cannot fetch {where}: {exc}",
                 kind="fetch-directory" if self.directory is not None else "fetch-url",
@@ -382,7 +397,7 @@ class ReleaseSource:
             return _http_read(where, cap, deadline)
         except (ReleaseUnavailableError, DiscoveryFailure):
             raise
-        except (OSError, urllib.error.URLError, ValueError) as exc:
+        except FETCH_ERRORS as exc:
             raise ReleaseUnavailableError(f"cannot fetch {where}: {exc}", kind=kind,
                                           version=version, source=source) from exc
 
@@ -649,15 +664,14 @@ class _BoundedHTTPSHandler(urllib.request.HTTPSHandler):
 def _http_fetch(where: str, cap: int, deadline: Deadline | None, headers, timeout: float) -> bytes:
     # The socket timeout bounds one operation, not the request: with a deadline
     # every operation on the connection is clamped to the time left instead.
-    handlers = [_RedirectHandler]
-    if deadline is not None:
-        handlers += [_BoundedHTTPHandler(deadline), _BoundedHTTPSHandler(deadline)]
-    opener = urllib.request.build_opener(*handlers)
+    handlers = [] if deadline is None else [_BoundedHTTPHandler(deadline),
+                                            _BoundedHTTPSHandler(deadline)]
+    opener = _opener(*handlers)
     request = urllib.request.Request(where, headers=headers or {})
     try:
         with opener.open(request, timeout=timeout) as stream:
             return _read_capped(stream, cap, where, deadline)
-    except (OSError, urllib.error.URLError, ValueError) as exc:
+    except FETCH_ERRORS as exc:
         if isinstance(exc, urllib.error.HTTPError):
             exc.close()          # it holds the response, and so the socket, as long as it lives
         if deadline is not None and deadline.remaining() <= 0:

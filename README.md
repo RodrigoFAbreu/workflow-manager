@@ -73,6 +73,9 @@ workflow-manager uninstall /path/to/repo   # remove the managed files and the .w
 workflow-manager --version                 # the Manager's own version
 ```
 
+Without the installed command, start the module as `python3 -I -m workflow_manager`, with
+the Python of the environment that holds the package.
+
 ## Good to know
 
 - Nothing is installed unchecked. A downloaded Workflow release must match
@@ -80,6 +83,9 @@ workflow-manager --version                 # the Manager's own version
   `SHA256SUMS`; a release published after the Manager has no pin and is
   verified by its `SHA256SUMS` alone (`--pinned-only` refuses those). Every
   file is checked as it is copied.
+- `git`, `gh` and `zstd` are looked up in the absolute folders of `PATH` outside the
+  checkouts that `git worktree list` names for the repository, and outside a repository around it. Of the `GIT_*` variables, those
+  that name a repository (`GIT_DIR`, for example) are not used: the folder you give decides.
 - The first use of a Workflow release downloads it into a local cache.
   After that, every command works offline.
 - `update` never touches `WORKFLOW_STATE.json`, `docs/ACTIVE_MILESTONE.md`

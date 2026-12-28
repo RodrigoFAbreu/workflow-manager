@@ -99,6 +99,12 @@ class Base(unittest.TestCase):
             paths.add(str((repo / printed).resolve()))
         return sorted(paths)
 
+    def traced(self, trace: Path, config: str = "") -> dict[str, str]:
+        """The variables with which Git writes its events to `trace`. The Manager gives Git no GIT_TRACE2_EVENT."""
+        file = self.work / "traced-gitconfig"
+        file.write_text(f"[trace2]\n\teventTarget = {trace}\n{config}")
+        return {"GIT_CONFIG_GLOBAL": str(file)}
+
     def run_audited(self, argv, repo: Path | None = None, protected=None, **env):
         out = self.work / "audit.json"
         env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
@@ -732,7 +738,7 @@ class TestCommandsDoNotWriteTheTarget(Base):
 
     def test_only_the_contracted_git_commands_ran(self):
         trace = self.work / "trace2.json"
-        proc, result = self.run_audited(["doctor", str(self.repo)], GIT_TRACE2_EVENT=str(trace))
+        proc, result = self.run_audited(["doctor", str(self.repo)], **self.traced(trace))
         self.assertEqual(result["exit"], 0, proc.stdout + proc.stderr)
         seen = []
         for line in trace.read_text().splitlines():
@@ -755,9 +761,8 @@ class TestCommandsDoNotWriteTheTarget(Base):
         which drivers tracked paths select, using only the contracted commands;
         it runs `status` exactly when none is selected."""
         marker = self.work / "filter-ran"
-        config = self.work / "global-gitconfig"
-        config.write_text(f'[filter "lfs"]\n\tclean = touch {marker}; cat\n'
-                          f'\tprocess = touch {marker}; cat\n\trequired = true\n')
+        config = (f'[filter "lfs"]\n\tclean = touch {marker}; cat\n'
+                  f'\tprocess = touch {marker}; cat\n\trequired = true\n')
         readme = self.repo / "README.md"
         readme.write_text("tracked\n")
         git(self.repo, "add", "README.md")
@@ -768,8 +773,7 @@ class TestCommandsDoNotWriteTheTarget(Base):
                 readme.write_text("trackeX\n" if selected else "tracked\n")
                 trace = self.work / "trace2.json"
                 trace.unlink(missing_ok=True)
-                proc, result = self.run_audited(["doctor", str(self.repo)], GIT_TRACE2_EVENT=str(trace),
-                                                GIT_CONFIG_GLOBAL=str(config))
+                proc, result = self.run_audited(["doctor", str(self.repo)], **self.traced(trace, config))
                 self.assertIn(result["exit"], (0, 1), proc.stdout + proc.stderr)
                 self.assertEqual(result["violations"], [])
                 ran = set()
@@ -799,7 +803,7 @@ class TestCommandsDoNotWriteTheTarget(Base):
             with self.subTest(env=extra):
                 trace.unlink(missing_ok=True)
                 proc, result = self.run_audited(["doctor", str(self.repo)],
-                                                GIT_TRACE2_EVENT=str(trace), **extra)
+                                                **self.traced(trace), **extra)
                 self.assertEqual(result["exit"], 1, proc.stdout + proc.stderr)
                 self.assertIn("incomplete-inspection", proc.stdout)
                 self.assertIn("partial clone", proc.stdout)

@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,7 @@ from support import NEWEST_RELEASE, REPO_ROOT, cli_env
 
 import support
 from workflow_manager import cli, compatibility, retention, retention_cleanup
-from workflow_manager.child_env import child_env
+from workflow_manager.child_env import child_env, target_folders
 from workflow_manager.fixture import init_git_repo
 from workflow_manager.install import bootstrap
 
@@ -78,9 +79,31 @@ class TestThePath(Case):
             self.assertNotIn("PATH", child_env(self.target))
 
     def test_nothing_else_changes(self):
-        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:bin", "KEEP": "x"}):
-            self.assertEqual(child_env(self.target), {**os.environ, "PATH": "/usr/bin"})
+        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:bin", "KEEP": "x", "GIT_DIR": "x"}):
+            rest = {name: value for name, value in os.environ.items()
+                    if not name.startswith("GIT_") or name.startswith("GIT_CONFIG_")}
+            self.assertEqual({name: value for name, value in child_env(self.target).items()
+                              if name in rest or name == "GIT_DIR"}, {**rest, "PATH": "/usr/bin"})
             self.assertEqual(os.environ["PATH"], "/usr/bin:bin")
+
+    def test_the_target_counts_without_a_repository_and_every_checkout_with_one(self):
+        plain, linked = self.base / "plain", self.base / "linked"
+        plain.mkdir()
+        self.assertEqual(target_folders(plain), [str(plain)])
+        subprocess.run(["git", "-C", str(self.target), "-c", "user.name=a", "-c",
+                        "user.email=a@example.invalid", "commit", "-q", "--allow-empty", "-m", "x"],
+                       check=True)
+        subprocess.run(["git", "-C", str(self.target), "worktree", "add", "-q", "--detach",
+                        str(linked)], check=True)
+        for place in (self.target, linked):
+            self.assertEqual(sorted(target_folders(place)), [str(linked), str(self.target)])
+
+    def test_the_home_folder_is_not_left_out(self):
+        with mock.patch.dict(os.environ, {"HOME": str(self.target)}):
+            self.assertEqual(target_folders(self.target), [])
+            self.assertEqual(self.kept(str(self.target / "bin"), "bin"), str(self.target / "bin"))
+        with mock.patch.dict(os.environ, {"HOME": "target"}):
+            self.assertEqual(target_folders(self.target), [str(self.target)])
 
 
 class TestEveryChild(Case):
@@ -122,6 +145,27 @@ class TestEveryChild(Case):
                        cli._git(self.target, "rev-parse", "--show-toplevel")]
             self.assertEqual([a.strip() for a in answers], [top] * 4)
         self.each(call)
+
+    def test_a_git_that_is_a_link_into_the_target(self):
+        tools = self.base / "tools"
+        tools.mkdir()
+        (tools / "git").symlink_to(self.target / "bin/git")
+        with self.path(str(tools), os.environ["PATH"]):
+            answer = compatibility.run_git(self.target, "rev-parse", "--show-toplevel")
+            self.assertEqual(cli._git(self.target, "rev-parse", "--show-toplevel"),
+                             str(self.target))
+        self.assertEqual(answer.stdout.strip(), str(self.target))
+        self.assertFalse(self.marker.exists())
+
+    def test_the_repository_of_the_environment_is_not_read(self):
+        other = self.base / "other"
+        init_git_repo(other)
+        with mock.patch.dict(os.environ, {"GIT_DIR": str(other / ".git")}):
+            for answer in (cli._git(self.target, "rev-parse", "--absolute-git-dir"),
+                           compatibility.run_git(self.target, "rev-parse",
+                                                 "--absolute-git-dir").stdout.strip()):
+                self.assertEqual(answer, str(self.target / ".git"))
+            self.assertNotIn("GIT_DIR", child_env(self.target))
 
     def test_what_the_release_s_script_finds(self):
         script = self.base / "script.py"
@@ -168,9 +212,22 @@ class TestNoChildIsForgotten(unittest.TestCase):
                                                      "check_output", "getoutput")}
                         | {("os", n) for n in ("system", "popen", "execvp", "posix_spawnp")}):
                     starts += 1
-                    self.assertIn("env", [k.arg for k in node.keywords],
-                                  f"{path.name}:{node.lineno}")
-        self.assertEqual(starts, 5)
+                    # `**options` has no name here: it is `git_start`'s, or the block's own.
+                    self.assertTrue({"env", None} & {k.arg for k in node.keywords},
+                                    f"{path.name}:{node.lineno}")
+        self.assertEqual(starts, 6)
+
+
+class TestExitCodes(unittest.TestCase):
+    def test_a_caller_that_ignores_the_end_of_its_children(self):
+        code = ("import signal, subprocess, sys\n"
+                "from workflow_manager import cli\n"
+                "cli.COMMANDS['status'] = lambda args: subprocess.run(['false']).returncode\n"
+                "sys.exit(cli.main(['status', '.']))\n")
+        done = subprocess.run([sys.executable, "-c", code], env=cli_env(), capture_output=True,
+                              text=True, preexec_fn=lambda: signal.signal(signal.SIGCHLD,
+                                                                          signal.SIG_IGN))
+        self.assertEqual((done.returncode, done.stderr), (1, ""))
 
 
 if __name__ == "__main__":
